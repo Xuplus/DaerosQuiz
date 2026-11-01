@@ -3,7 +3,7 @@
 // question. Ties go to the faster player (lower average answer time).
 import { AWARDS_BY_ID, MAX_AWARDS_SHOWN, type AwardStyle, type GameAward } from '../../../shared/awards';
 import type { PlayerCard } from '../../../shared/protocol';
-import { isBullseye, pickedKeys } from '../../../shared/questionTypes';
+import { distanceOf, isBullseye, pickedKeys } from '../../../shared/questionTypes';
 import type { LiveGame, LivePlayer } from './engine';
 
 /** Answers in this last share of the time count for "Buzzer beater". */
@@ -38,6 +38,8 @@ interface Ctx {
   rightShare: Map<number, number>;
   /** The most popular wrong answer of each question, when two or more picked it. */
   herdKey: Map<number, string>;
+  /** Who was nearest the target on each question that has one (pins), when two or more answered. */
+  nearest: Map<number, string>;
 }
 
 /** Questions that reached the reveal (all of them by the podium). */
@@ -80,6 +82,7 @@ function context(g: LiveGame, ranked: LivePlayer[]): Ctx {
   const stats = ranked.map((p, i) => statsOf(g, p, i + 1, scored));
   const rightShare = new Map<number, number>();
   const herdKey = new Map<number, string>();
+  const nearest = new Map<number, string>();
   for (const i of scored) {
     const here = ranked.filter((p) => p.ranks[i] != null);
     rightShare.set(i, here.length ? here.filter((p) => p.answers.get(i)?.fraction === 1).length / here.length : 0);
@@ -91,8 +94,16 @@ function context(g: LiveGame, ranked: LivePlayer[]): Ctx {
     }
     const top = [...wrong].sort((x, y) => y[1] - x[1])[0];
     if (top && top[1] >= 2) herdKey.set(i, top[0]);
+    const near = here
+      .flatMap((p) => {
+        const a = p.answers.get(i);
+        const d = a ? distanceOf(g.doc.questions[i], a.answer) : null;
+        return a && d !== null ? [{ id: p.id, d, ms: a.responseMs }] : [];
+      })
+      .sort((x, y) => x.d - y.d || x.ms - y.ms);
+    if (near.length >= 2) nearest.set(i, near[0].id);
   }
-  return { g, scored, stats, rightShare, herdKey };
+  return { g, scored, stats, rightShare, herdKey, nearest };
 }
 
 const half = (c: Ctx) => Math.ceil(c.scored.length / 2);
@@ -209,6 +220,7 @@ const RULES: Record<string, Rule> = {
         1,
       ),
   },
+  eagle_eye: { value: (s, c) => atLeast(count(s.present, (i) => c.nearest.get(i) === s.p.id), 1) },
   high_roller: { value: (s) => atLeast(Math.max(0, ...[...s.p.bets.values()].map((b) => b.delta ?? 0)), 1) },
   all_in: { value: (s) => atLeast(count([...s.p.bets.values()], (b) => b.share === 100 && b.amount > 0 && b.delta !== null), 1) },
   ghost: { value: (s) => atLeast(s.p.idle, 2) },

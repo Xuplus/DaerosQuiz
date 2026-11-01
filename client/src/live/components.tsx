@@ -107,7 +107,8 @@ export function Countdown({ endsAt, totalMs, pausedAt }: { endsAt: number; total
   );
 }
 
-export function QuestionHeader({ q, index, count }: { q: PublicQuestion; index: number; count: number }) {
+/** `image={false}` when the answer area shows the picture itself (Pin on image). */
+export function QuestionHeader({ q, index, count, image = true }: { q: PublicQuestion; index: number; count: number; image?: boolean }) {
   const t = useT();
   return (
     <div className="live-question">
@@ -116,7 +117,7 @@ export function QuestionHeader({ q, index, count }: { q: PublicQuestion; index: 
         {q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
-      {q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
+      {image && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
     </div>
   );
 }

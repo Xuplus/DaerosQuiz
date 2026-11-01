@@ -1,4 +1,4 @@
-import { MAX_ITEMS, MIN_ITEMS, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
+import { MAX_ITEMS, MAX_PAIRS, MIN_ITEMS, MIN_PAIRS, type MatchPair, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
 
 // Client half of the question-type registry: how to create a fresh question
 // and how to convert between types when the host switches the type picker.
@@ -8,6 +8,7 @@ export const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 
 export const blankOption = (correct = false): Option => ({ id: newId(), text: '', image: null, correct });
 export const blankItem = (): OrderItem => ({ id: newId(), text: '', image: null });
+export const blankPair = (): MatchPair => ({ left: blankItem(), right: blankItem() });
 
 const baseOf = (q?: Question) => ({
   id: q?.id ?? newId(),
@@ -28,19 +29,30 @@ export function newQuestion(type: QuestionType = 'single'): Question {
   });
 }
 
-/** The question's answer list as options (order items have no "correct" flag), or the stash. */
-function listOf(q: Question, stash?: Option[] | null): Option[] | null {
+/**
+ * The question's answer list as options (order items and the left side of
+ * pairs have no "correct" flag), or the stash.
+ */
+export function listOf(q: Question, stash?: Option[] | null): Option[] | null {
   if ('options' in q) return q.options;
   if ('items' in q) return q.items.map((it) => ({ ...it, correct: false }));
+  if ('pairs' in q) return q.pairs.map((p) => ({ ...p.left, correct: false }));
   return stash ?? null;
 }
 
 /**
  * Switch a question's type, keeping everything that still makes sense.
  * `stash` = the answer list from before an earlier switch to a type without
- * one (true/false, number), so switching back restores the host's answers.
+ * one (true/false, number, pin), so switching back restores the host's answers.
  */
-export function convertQuestion(q: Question, to: QuestionType, labels: { trueLabel: string; falseLabel: string }, stash?: Option[] | null): Question {
+export function convertQuestion(
+  q: Question,
+  to: QuestionType,
+  labels: { trueLabel: string; falseLabel: string },
+  stash?: Option[] | null,
+  /** Pairs from an earlier Match version of this question: their right sides come back. */
+  pairStash?: MatchPair[] | null,
+): Question {
   if (q.type === to) return q;
   const base = baseOf(q);
   if (to === 'true_false') {
@@ -52,7 +64,18 @@ export function convertQuestion(q: Question, to: QuestionType, labels: { trueLab
   if (to === 'number') {
     return { ...base, type: 'number', answer: null, tolerance: 0, maxDistance: 0, decimals: 0, unit: '', slider: null };
   }
-  const scoring = 'scoring' in q ? q.scoring : to === 'order' ? 'partial' : 'all_or_nothing';
+  if (to === 'pin') {
+    return { ...base, type: 'pin', target: null, radius: 0.05, maxDistance: 0.25, aspect: 1 };
+  }
+  const scoring = 'scoring' in q ? q.scoring : to === 'order' || to === 'match' ? 'partial' : 'all_or_nothing';
+  if (to === 'match') {
+    // The list becomes the left column.
+    const lefts = (listOf(q, stash) ?? []).slice(0, MAX_PAIRS);
+    const rightOf = new Map((pairStash ?? []).map((p) => [p.left.id, p.right]));
+    const pairs: MatchPair[] = lefts.map(({ id, text, image }) => ({ left: { id, text, image }, right: rightOf.get(id) ?? blankItem() }));
+    while (pairs.length < MIN_PAIRS) pairs.push(blankPair());
+    return { ...base, type: 'match', pairs, scoring };
+  }
   if (to === 'order') {
     const items: OrderItem[] = (listOf(q, stash) ?? []).slice(0, MAX_ITEMS).map(({ id, text, image }) => ({ id, text, image }));
     while (items.length < MIN_ITEMS) items.push(blankItem());
@@ -88,9 +111,10 @@ export function cloneQuestion(q: Question): Question {
   copy.id = newId();
   if ('options' in copy) copy.options = copy.options.map((o) => ({ ...o, id: newId() }));
   if ('items' in copy) copy.items = copy.items.map((it) => ({ ...it, id: newId() }));
+  if ('pairs' in copy) copy.pairs = copy.pairs.map((p) => ({ left: { ...p.left, id: newId() }, right: { ...p.right, id: newId() } }));
   return copy;
 }
 
-export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕' };
+export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍' };
 /** Tile colour/shape per option position (colour also carries meaning for colour-blind players via the shape). */
 export const OPTION_SHAPES = ['▲', '◆', '●', '■', '★', '⬢'];

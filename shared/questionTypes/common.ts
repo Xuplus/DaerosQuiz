@@ -72,7 +72,7 @@ export interface PublicNumberInput {
 /**
  * What players see of a question: never which answer is right. `options` is
  * absent for types with fixed answers (true/false) and for numbers; for Order
- * it holds the items, scrambled. Answers (`options`) are hidden during the intro.
+ * it holds the items, scrambled. Answers (`options`, `match`) are hidden during the intro.
  */
 export interface PublicQuestion {
   type: string;
@@ -82,6 +82,10 @@ export interface PublicQuestion {
   points: number;
   options?: PublicOption[];
   number?: PublicNumberInput;
+  /** Match pairs: both columns, each scrambled on its own. */
+  match?: { left: PublicOption[]; right: PublicOption[] };
+  /** Pin on image: the image's width / height (the image is the question's own). */
+  pin?: { aspect: number };
 }
 
 export function publicBase(q: { type: string; prompt: string; image: string | null; timeLimitSec: number; points: number }): PublicQuestion {
@@ -101,7 +105,11 @@ export interface PlayIssue {
     | 'need_number'
     | 'bad_distance'
     | 'bad_slider'
-    | 'number_out_of_range';
+    | 'number_out_of_range'
+    | 'empty_left'
+    | 'empty_right'
+    | 'need_image'
+    | 'need_target';
   option?: number;
 }
 
@@ -142,6 +150,6 @@ export function commonIssues(q: { prompt: string; image: string | null }): PlayI
   return q.prompt.trim() || q.image ? [] : [{ code: 'no_prompt' }];
 }
 
-export function emptyOptionIssues(options: { text: string; image: string | null }[], code: 'empty_option' | 'empty_item' = 'empty_option'): PlayIssue[] {
+export function emptyOptionIssues(options: { text: string; image: string | null }[], code: 'empty_option' | 'empty_item' | 'empty_left' | 'empty_right' = 'empty_option'): PlayIssue[] {
   return options.flatMap((o, i) => (o.text.trim() || o.image ? [] : [{ code, option: i }]));
 }

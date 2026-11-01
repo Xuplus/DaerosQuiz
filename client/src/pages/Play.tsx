@@ -4,7 +4,7 @@ import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState
 import type { Answer } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader } from '../live/components';
-import { AnswerInput, LockedAnswer, MyResult } from '../live/types';
+import { AnswerInput, LockedAnswer, MyResult, headerShowsImage } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerScreen } from '../live/Wager';
@@ -205,7 +205,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} />
       {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}

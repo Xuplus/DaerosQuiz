@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { Countdown, Leaderboard, Podium, QuestionHeader } from '../live/components';
-import { AnswerBoard } from '../live/types';
+import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { WagerBadge, WagerHead } from '../live/Wager';
@@ -223,7 +223,7 @@ function HostStage({ g }: { g: HostGameState }) {
     const reveal = g.phase === 'reveal';
     return (
       <div>
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={headerShowsImage(q)} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}

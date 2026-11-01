@@ -5,7 +5,7 @@ import { api } from '../api';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useLang, useT } from '../i18n';
 import { AwardList } from '../live/Awards';
-import { AnswerBoard } from '../live/types';
+import { AnswerBoard, headerShowsImage } from '../live/types';
 import { mediaUrl } from '../media';
 
 const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
@@ -179,7 +179,7 @@ function QuestionResult({ q, hardest, secs }: { q: QuestionReport; hardest: bool
         </strong>
         {hardest && <span className="tag status-pending">{t('tag_hardest')}</span>}
       </div>
-      {q.image && <img className="report-thumb" src={mediaUrl(q.image)} alt="" loading="lazy" />}
+      {q.image && (!q.played || headerShowsImage(q.question)) && <img className="report-thumb" src={mediaUrl(q.image)} alt="" loading="lazy" />}
       {!q.played ? (
         <p className="hint">{t('report_not_played')}</p>
       ) : (

@@ -4,7 +4,7 @@ import type { HostGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
 import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader } from '../live/components';
-import { AnswerBoard } from '../live/types';
+import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
@@ -172,7 +172,7 @@ function Stage({ g }: { g: HostGameState }) {
     const reveal = g.phase === 'reveal';
     return (
       <div className="present-question">
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}

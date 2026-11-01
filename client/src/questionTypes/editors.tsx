@@ -3,8 +3,10 @@ import {
   MAX_DECIMALS,
   MAX_ITEMS,
   MAX_OPTIONS,
+  MAX_PAIRS,
   MIN_ITEMS,
   MIN_OPTIONS,
+  MIN_PAIRS,
   NUMBER_LIMIT,
   UNIT_MAX,
   POINT_PRESETS,
@@ -13,7 +15,11 @@ import {
   WAGER_HINT_MAX,
   playIssues,
   roundTo,
+  type MatchPair,
+  type MatchQuestion,
+  type MatchSide,
   type MultiQuestion,
+  type PinQuestion,
   type NumberQuestion,
   type Option,
   type OrderItem,
@@ -25,8 +31,9 @@ import {
 } from '../../../shared/questionTypes';
 import { scoreAnswer } from '../../../shared/scoring';
 import { ImagePicker } from '../ImagePicker';
+import { PinCanvas } from '../live/Pin';
 import { useT } from '../i18n';
-import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, convertQuestion } from './index';
+import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, blankPair, convertQuestion, listOf } from './index';
 
 type Change<Q> = (q: Q) => void;
 
@@ -46,12 +53,19 @@ export function QuestionEditor({
   const issues = playIssues(q);
   const set = <K extends keyof Question>(k: K, v: Question[K]) => onChange({ ...q, [k]: v } as Question);
   const labels = { trueLabel: t('true'), falseLabel: t('false') };
-  // Switching to True/False or a number drops the answer list; keep it so switching
+  // Switching to True/False, a number or a pin drops the answer list; keep it so switching
   // back restores the host's answers (and their images) instead of losing them.
   const stash = useRef<Option[] | null>(null);
+  const pairStash = useRef<MatchPair[] | null>(null);
   const switchType = (type: QuestionType) => {
-    if ('options' in q) stash.current = q.options;
-    onChange(convertQuestion(q, type, labels, stash.current));
+    const list = 'options' in q || 'items' in q || 'pairs' in q ? listOf(q) : null;
+    if (list) {
+      // Items and pairs have no "correct" flag: keep the ones the options had.
+      const was = new Map((stash.current ?? []).map((o) => [o.id, o.correct]));
+      stash.current = 'options' in q ? list : list.map((o) => ({ ...o, correct: was.get(o.id) ?? false }));
+    }
+    if ('pairs' in q) pairStash.current = q.pairs;
+    onChange(convertQuestion(q, type, labels, stash.current, pairStash.current));
   };
   const score = (responseMs: number) =>
     scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus, speedWeight, fraction: 1, responseMs });
@@ -154,6 +168,8 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   multi: (p) => <OptionsEditor {...p} />,
   number: NumberEditor,
   order: OrderEditor,
+  match: MatchEditor,
+  pin: PinEditor,
 };
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
@@ -414,6 +430,123 @@ function OrderEditor({ q, onChange }: { q: OrderQuestion; onChange: Change<Quest
           <option value="all_or_nothing">{t('order_scoring_all')}</option>
         </select>
       </label>
+    </fieldset>
+  );
+}
+
+function MatchEditor({ q, onChange }: { q: MatchQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const setPairs = (pairs: MatchPair[]) => onChange({ ...q, pairs });
+  const update = (i: number, side: 'left' | 'right', patch: Partial<MatchSide>) =>
+    setPairs(q.pairs.map((p, j) => (j === i ? { ...p, [side]: { ...p[side], ...patch } } : p)));
+  return (
+    <fieldset className="answers">
+      <legend>
+        {t('match_pairs')} <span className="hint">{t('match_editor_hint')}</span>
+      </legend>
+      {q.pairs.map((p, i) => (
+        <div key={p.left.id} className={`option-row match-row opt-${i}`}>
+          <span className="order-pos">{i + 1}</span>
+          <div className="match-side">
+            <input maxLength={120} placeholder={t('match_left_ph', { n: i + 1 })} value={p.left.text} onChange={(e) => update(i, 'left', { text: e.target.value })} />
+            <ImagePicker compact value={p.left.image} onChange={(ref) => update(i, 'left', { image: ref })} />
+          </div>
+          <span className="match-arrow" aria-hidden>
+            ⇄
+          </span>
+          <div className="match-side">
+            <input maxLength={120} placeholder={t('match_right_ph', { n: i + 1 })} value={p.right.text} onChange={(e) => update(i, 'right', { text: e.target.value })} />
+            <ImagePicker compact value={p.right.image} onChange={(ref) => update(i, 'right', { image: ref })} />
+          </div>
+          <button
+            type="button"
+            className="ghost icon"
+            title={t('remove_pair')}
+            aria-label={t('remove_pair')}
+            disabled={q.pairs.length <= MIN_PAIRS}
+            onClick={() => setPairs(q.pairs.filter((_, j) => j !== i))}
+          >
+            🗑
+          </button>
+        </div>
+      ))}
+      {q.pairs.length < MAX_PAIRS && (
+        <button type="button" className="ghost" onClick={() => setPairs([...q.pairs, blankPair()])}>
+          {t('add_pair')}
+        </button>
+      )}
+      <label>
+        {t('multi_scoring')}
+        <select value={q.scoring} onChange={(e) => onChange({ ...q, scoring: e.target.value as MatchQuestion['scoring'] })}>
+          <option value="partial">{t('match_scoring_partial')}</option>
+          <option value="all_or_nothing">{t('match_scoring_all')}</option>
+        </select>
+      </label>
+    </fieldset>
+  );
+}
+
+/** Percent of the image's longer side, for the circle sliders. */
+const PIN_RADII = { min: 1, max: 50 };
+
+function PinEditor({ q, onChange }: { q: PinQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<PinQuestion>) => onChange({ ...q, ...patch });
+  const pct = (n: number) => Math.round(n * 100);
+  return (
+    <fieldset className="answers pin-editor">
+      <legend>
+        {t('pin_target')} <span className="hint">{t(q.image ? 'pin_editor_hint' : 'pin_need_image')}</span>
+      </legend>
+      {q.image && (
+        <div className="pin-editor-image">
+          <PinCanvas
+            image={q.image}
+            aspect={q.aspect}
+            target={q.target}
+            rings={
+              q.target
+                ? [
+                    { at: q.target, r: q.maxDistance, kind: 'none' },
+                    { at: q.target, r: q.radius, kind: 'full' },
+                  ]
+                : []
+            }
+            onPick={(target) => set({ target })}
+            // Distances depend on the picture's shape: record it as soon as it loads.
+            onAspect={(aspect) => Math.abs(aspect - q.aspect) > 0.001 && set({ aspect })}
+          />
+        </div>
+      )}
+      <div className="field-row">
+        <label>
+          {t('pin_radius', { n: pct(q.radius) })}
+          <input
+            type="range"
+            min={PIN_RADII.min}
+            max={PIN_RADII.max}
+            value={pct(q.radius)}
+            onChange={(e) => {
+              const radius = Number(e.target.value) / 100;
+              set({ radius, maxDistance: Math.max(q.maxDistance, radius) });
+            }}
+          />
+        </label>
+        <label>
+          {t('pin_max_distance', { n: pct(q.maxDistance) })}
+          <input
+            type="range"
+            min={PIN_RADII.min}
+            max={PIN_RADII.max * 2}
+            value={pct(q.maxDistance)}
+            onChange={(e) => {
+              const maxDistance = Number(e.target.value) / 100;
+              set({ maxDistance, radius: Math.min(q.radius, maxDistance) });
+            }}
+          />
+        </label>
+      </div>
+      <p className="hint">{t('pin_scoring_hint')}</p>
     </fieldset>
   );
 }

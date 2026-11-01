@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
 import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion } from './common';
+import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
 import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
 import { orderSchema, orderType, type OrderSolution, type OrderSummary } from './order';
+import { pinSchema, pinType, type PinSolution, type PinSummary } from './pin';
 import { single, singleSchema } from './single';
 import { trueFalse, trueFalseSchema } from './trueFalse';
 
@@ -19,20 +21,22 @@ export const QUESTION_TYPES = {
   multi,
   number: numberType,
   order: orderType,
+  match: matchType,
+  pin: pinType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
 export const QUESTION_TYPE_IDS = Object.keys(QUESTION_TYPES) as QuestionType[];
 
-export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema]);
+export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema, matchSchema, pinSchema]);
 export type Question = z.infer<typeof questionSchema>;
 
-/** A player's answer, of whichever type (boolean, option id(s), number, item ids). */
+/** A player's answer, of whichever type (boolean, option id(s), number, item ids, links, a point). */
 export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
 /** What's right: shown at the reveal (and to the host if they peek). */
-export type Solution = ChoiceSolution | NumberSolution | OrderSolution;
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution;
 /** How the room answered: the reveal's chart, the report's breakdown. */
-export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary;
+export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary;
 
 /** What every type module provides (the optional parts only make sense for some). */
 interface TypeDef<Q, A> {
@@ -54,6 +58,8 @@ interface TypeDef<Q, A> {
   pickedKeys?(a: A): string[];
   /** A perfect hit (the "Bullseye" award). */
   bullseye?(q: Q, a: A): boolean;
+  /** How far the answer is from the target, for types with one place to aim at (the "Eagle eye" award). */
+  distance?(q: Q, a: A): number;
   /** An answer from a stored key list (games saved before answers were opaque). */
   fromKeys?(keys: string[]): A;
 }
@@ -118,6 +124,12 @@ export function isBullseye(q: Question, answer: unknown): boolean {
   return def(q.type).bullseye?.(q, answer) ?? false;
 }
 
+/** How far an answer is from the target, or null for types without one (Eagle eye). */
+export function distanceOf(q: Question, answer: unknown): number | null {
+  const d = def(q.type);
+  return d.distance && d.answerSchema.safeParse(answer).success ? d.distance(q, answer) : null;
+}
+
 /** Upgrade an answer stored as tally keys (before phase 11); unchanged for types that never were. */
 export function legacyAnswer(q: Question, keys: string[]): unknown {
   return def(q.type).fromKeys?.(keys) ?? keys;
@@ -149,3 +161,5 @@ export type { SingleQuestion } from './single';
 export type { MultiQuestion } from './multi';
 export { MAX_DECIMALS, NUMBER_LIMIT, UNIT_MAX, roundTo, type NumberQuestion, type NumberSolution, type NumberSummary } from './number';
 export { MAX_ITEMS, MIN_ITEMS, type OrderItem, type OrderQuestion, type OrderSolution, type OrderSummary } from './order';
+export { MAX_PAIRS, MIN_PAIRS, type MatchPair, type MatchQuestion, type MatchSide, type MatchSolution, type MatchSummary } from './match';
+export { pinDistance, type PinQuestion, type PinSolution, type PinSummary, type Point } from './pin';

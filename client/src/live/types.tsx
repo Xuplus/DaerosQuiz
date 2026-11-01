@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { Answer, AnswerSummary, NumberSummary, PublicQuestion, QuestionType, Solution } from '../../../shared/questionTypes';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Answer, AnswerSummary, NumberSummary, Point, PublicOption, PublicQuestion, QuestionType, Solution } from '../../../shared/questionTypes';
 import { useLang, useT, type Lang } from '../i18n';
 import { mediaUrl } from '../media';
 import { ChoiceTile, choicesOf, type Choice } from './components';
+import { PinCanvas, type Ring } from './Pin';
 
 // The live half of the question-type registry: what each type looks like on
 // the player's phone and on the shared screens (presenter, host, report).
@@ -28,6 +29,8 @@ export interface TypeUi {
    * the reveal. `peek` is the host's own "show answer" (never on the presenter).
    */
   Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant }): ReactNode;
+  /** The type draws the question's image itself (Pin on image), so headers leave it out. */
+  ownsImage?: boolean;
 }
 export type BoardVariant = 'present' | 'host' | 'report';
 
@@ -446,15 +449,309 @@ function OrderBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]
   );
 }
 
+const asIds = (a: Answer | null): string[] | null => (Array.isArray(a) && a.every((x) => typeof x === 'string') ? (a as string[]) : null);
+
 const orderUi: TypeUi = {
   Input: OrderInput,
-  Locked: ({ q, answer }) => (Array.isArray(answer) ? <OrderList q={q} ids={answer} /> : null),
+  Locked: ({ q, answer }) => {
+    const ids = asIds(answer);
+    return ids ? <OrderList q={q} ids={ids} /> : null;
+  },
   Result: ({ q, solution, answer }) => {
     if (solution.kind !== 'order') return null;
-    const mine = Array.isArray(answer) ? (answer as string[]) : null;
+    const mine = asIds(answer);
     return <OrderList q={q} ids={solution.order} extra={(id, i) => mine && <span className={`order-mark ${mine[i] === id ? 'ok' : 'bad'}`}>{mine[i] === id ? '✓' : '✗'}</span>} />;
   },
   Board: OrderBoard,
+};
+
+// ------------------------------------------------------------------- match
+
+type Link = [string, string];
+const LETTERS = 'ABCDEFGH';
+const sideLabel = (o: PublicOption) => o.text || (o.image ? '🖼' : '—');
+
+function MatchSideView({ o }: { o: PublicOption }) {
+  return (
+    <>
+      {o.image && <img className="match-img" src={mediaUrl(o.image)} alt="" />}
+      {o.text && <span className="match-text">{o.text}</span>}
+    </>
+  );
+}
+
+/**
+ * The two columns. Left items carry a letter and a colour; a right item takes
+ * the letter and colour of the left one it's linked to.
+ */
+function MatchColumns({
+  q,
+  links,
+  selected,
+  onTap,
+  disabled,
+}: {
+  q: PublicQuestion;
+  links: Map<string, string>;
+  selected?: { side: 'l' | 'r'; id: string } | null;
+  onTap?: (side: 'l' | 'r', id: string) => void;
+  disabled?: boolean;
+}) {
+  const left = q.match?.left ?? [];
+  const right = q.match?.right ?? [];
+  const leftIndex = new Map(left.map((o, i) => [o.id, i]));
+  const leftOf = new Map([...links].map(([l, r]) => [r, l]));
+  const tile = (side: 'l' | 'r', o: PublicOption, i: number | undefined) => {
+    const linked = side === 'l' ? links.has(o.id) : leftOf.has(o.id);
+    const cls = `tile match-tile opt-${i ?? 'none'} ${linked ? 'linked' : 'unlinked'} ${selected?.side === side && selected.id === o.id ? 'selected' : ''}`;
+    const content = (
+      <>
+        <span className="tile-badge">{i === undefined ? '·' : LETTERS[i]}</span>
+        <MatchSideView o={o} />
+      </>
+    );
+    return onTap ? (
+      <button key={o.id} type="button" className={cls} disabled={disabled} onClick={() => onTap(side, o.id)} aria-pressed={selected?.id === o.id}>
+        {content}
+      </button>
+    ) : (
+      <div key={o.id} className={cls}>
+        {content}
+      </div>
+    );
+  };
+  return (
+    <div className="match-cols">
+      <div className="match-col">{left.map((o, i) => tile('l', o, i))}</div>
+      <div className="match-col">{right.map((o) => tile('r', o, leftOf.has(o.id) ? leftIndex.get(leftOf.get(o.id)!) : undefined))}</div>
+    </div>
+  );
+}
+
+function MatchInput({ q, disabled, send }: Parameters<TypeUi['Input']>[0]) {
+  const t = useT();
+  const [links, setLinks] = useState<Map<string, string>>(new Map());
+  const [sel, setSel] = useState<{ side: 'l' | 'r'; id: string } | null>(null);
+  const n = q.match?.left.length ?? 0;
+  const tap = (side: 'l' | 'r', id: string) => {
+    const next = new Map(links);
+    // Tapping a linked item takes its link back and picks it up again.
+    const partner = side === 'l' ? next.get(id) : [...next].find(([, r]) => r === id)?.[0];
+    if (partner !== undefined) {
+      next.delete(side === 'l' ? id : partner);
+      setLinks(next);
+      setSel({ side, id });
+      return;
+    }
+    if (!sel || sel.side === side) return setSel(sel?.id === id ? null : { side, id });
+    const [l, r] = side === 'l' ? [id, sel.id] : [sel.id, id];
+    next.set(l, r);
+    setLinks(next);
+    setSel(null);
+  };
+  return (
+    <>
+      <p className="hint center">{t('live_match_hint')}</p>
+      <MatchColumns q={q} links={links} selected={sel} onTap={tap} disabled={disabled} />
+      <div className="row-actions center-row">
+        <button
+          type="button"
+          className="ghost"
+          disabled={disabled || !links.size}
+          onClick={() => {
+            setLinks(new Map());
+            setSel(null);
+          }}
+        >
+          {t('live_clear')}
+        </button>
+        <button className="primary big" disabled={disabled || !n || links.size !== n} onClick={() => send([...links] as Link[])}>
+          {t('live_submit')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Pairs as rows: left ⇄ right, with an optional per-row extra (✓/✗, % right). */
+function MatchList({ q, links, extra, className = '' }: { q: PublicQuestion; links: Link[]; extra?: (l: string, i: number) => ReactNode; className?: string }) {
+  const left = q.match?.left ?? [];
+  const right = new Map((q.match?.right ?? []).map((o) => [o.id, o]));
+  const leftIndex = new Map(left.map((o, i) => [o.id, i]));
+  return (
+    <ul className={`match-list ${className}`}>
+      {links.map(([l, r], i) => {
+        const a = left[leftIndex.get(l) ?? -1];
+        const b = right.get(r);
+        if (!a || !b) return null;
+        return (
+          <li key={l} className={`opt-${leftIndex.get(l)}`}>
+            <span className="match-pair">
+              <span className="match-cell">
+                <MatchSideView o={a} />
+              </span>
+              <span className="match-arrow" aria-hidden>
+                ⇄
+              </span>
+              <span className="match-cell">
+                <MatchSideView o={b} />
+              </span>
+            </span>
+            {extra?.(l, i)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const asLinks = (a: Answer | null): Link[] | null => (Array.isArray(a) && a.every((x) => Array.isArray(x)) ? (a as Link[]) : null);
+
+function MatchBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const solution = reveal?.solution.kind === 'match' ? reveal.solution : null;
+  const s = reveal?.summary.kind === 'match' ? reveal.summary : null;
+  if (!solution || !s || !reveal) {
+    // While open: both columns as players see them; the host's peek links them.
+    const right = peek?.kind === 'match' ? new Map(peek.pairs) : new Map<string, string>();
+    return (
+      <div className={`match-board board-${variant}`}>
+        <p className="hint">⇄ {t('live_match_board')}</p>
+        <MatchColumns q={q} links={right} />
+      </div>
+    );
+  }
+  return (
+    <div className={`match-board board-${variant}`}>
+      <p className="hint">{t('live_right_pairs')}</p>
+      <MatchList
+        q={q}
+        links={solution.pairs}
+        className="with-bars"
+        extra={(_, i) => (
+          <span className="order-right">
+            <span className="opt-bar">
+              <span style={{ width: `${pct(s.pairs[i] ?? 0, reveal.answered)}%` }} />
+            </span>
+            <span className="opt-count">{t('live_position_right', { pct: pct(s.pairs[i] ?? 0, reveal.answered) })}</span>
+          </span>
+        )}
+      />
+      <p className="hint">🏆 {t('live_all_pairs_n', { n: s.perfect })}</p>
+    </div>
+  );
+}
+
+const matchUi: TypeUi = {
+  Input: MatchInput,
+  Locked: ({ q, answer }) => {
+    const links = asLinks(answer);
+    // In the left column's order, as the player saw it.
+    const order = new Map((q.match?.left ?? []).map((o, i) => [o.id, i]));
+    return links ? <MatchList q={q} links={[...links].sort((a, b) => (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0))} /> : null;
+  },
+  Result: ({ q, solution, answer }) => {
+    if (solution.kind !== 'match') return null;
+    const mine = asLinks(answer);
+    const linked = mine ? new Map(mine) : null;
+    return (
+      <MatchList
+        q={q}
+        links={solution.pairs}
+        extra={(l, i) => linked && <span className={`order-mark ${linked.get(l) === solution.pairs[i][1] ? 'ok' : 'bad'}`}>{linked.get(l) === solution.pairs[i][1] ? '✓' : '✗'}</span>}
+      />
+    );
+  },
+  Board: MatchBoard,
+};
+
+// --------------------------------------------------------------------- pin
+
+const ZOOMS = [1, 2, 3];
+const isPoint = (a: Answer | null): a is Point => !!a && typeof a === 'object' && !Array.isArray(a) && 'x' in a;
+const aspectOf = (q: PublicQuestion) => q.pin?.aspect ?? 1;
+const ringsOf = (target: Point, radius: number): Ring[] => [{ at: target, r: radius, kind: 'full' }];
+
+function PinInput({ q, disabled, send }: Parameters<TypeUi['Input']>[0]) {
+  const t = useT();
+  const [pin, setPin] = useState<Point | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const wrap = useRef<HTMLDivElement>(null);
+  // Zooming keeps the pin (or the middle) in view.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const at = pin ?? { x: 0.5, y: 0.5 };
+    el.scrollLeft = at.x * el.scrollWidth - el.clientWidth / 2;
+    el.scrollTop = at.y * el.scrollHeight - el.clientHeight / 2;
+  }, [zoom]);
+  if (!q.image) return null;
+  return (
+    <div className="pin-input">
+      <p className="hint center">{t('live_pin_hint')}</p>
+      <div className={`pin-zoom ${zoom > 1 ? 'zoomed' : ''}`} ref={wrap}>
+        <PinCanvas image={q.image} aspect={aspectOf(q)} mine={pin} zoom={zoom} onPick={disabled ? undefined : setPin} />
+      </div>
+      <div className="row-actions center-row">
+        <span className="zoom-buttons" role="group" aria-label={t('live_zoom')}>
+          {ZOOMS.map((z) => (
+            <button key={z} type="button" className={`ghost small ${zoom === z ? 'active' : ''}`} aria-pressed={zoom === z} onClick={() => setZoom(z)}>
+              {z === 1 ? '🔍' : `${z}×`}
+            </button>
+          ))}
+        </span>
+        <button className="primary big" disabled={disabled || !pin} onClick={() => pin && send(pin)}>
+          📍 {t('live_drop_pin')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PinBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const solution = reveal?.solution.kind === 'pin' ? reveal.solution : null;
+  const s = reveal?.summary.kind === 'pin' ? reveal.summary : null;
+  if (!q.image) return null;
+  if (!solution || !s || !reveal) {
+    const sol = peek?.kind === 'pin' ? peek : null;
+    return (
+      <div className={`pin-board board-${variant}`}>
+        <p className="hint">📍 {t('live_pin_board')}</p>
+        <PinCanvas image={q.image} aspect={aspectOf(q)} target={sol?.target} rings={sol ? ringsOf(sol.target, sol.radius) : []} />
+      </div>
+    );
+  }
+  const medals = ['🥇', '🥈', '🥉'];
+  return (
+    <div className={`pin-board board-${variant}`}>
+      <PinCanvas image={q.image} aspect={aspectOf(q)} target={solution.target} rings={ringsOf(solution.target, solution.radius)} pins={s.pins} heat={variant !== 'report' || s.pins.length > 8} />
+      <div className="number-stats">
+        {s.closest.length > 0 && (
+          <ol className="closest">
+            {s.closest.map((c, i) => (
+              <li key={i}>
+                <span>{medals[i]}</span>
+                <span className="closest-name">{c.name || '—'}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="hint">🎯 {t('live_pins_inside', { n: s.inside, total: reveal.answered })}</p>
+      </div>
+    </div>
+  );
+}
+
+const pinUi: TypeUi = {
+  Input: PinInput,
+  Locked: ({ q, answer }) => (q.image && isPoint(answer) ? <PinCanvas image={q.image} aspect={aspectOf(q)} mine={answer} /> : null),
+  Result: ({ q, solution, answer }) => {
+    if (solution.kind !== 'pin' || !q.image) return null;
+    return <PinCanvas image={q.image} aspect={aspectOf(q)} target={solution.target} rings={ringsOf(solution.target, solution.radius)} mine={isPoint(answer) ? answer : null} />;
+  },
+  Board: PinBoard,
+  ownsImage: true,
 };
 
 // ---------------------------------------------------------------- registry
@@ -465,9 +762,14 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
   multi: choiceUi({ multi: true, toAnswer: (k) => k, toKeys: (a) => a as string[] }),
   number: numberUi,
   order: orderUi,
+  match: matchUi,
+  pin: pinUi,
 };
 
 const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;
+
+/** Whether a question header should show the question's image (not when the type draws it). */
+export const headerShowsImage = (q: PublicQuestion) => !ui(q).ownsImage;
 
 export const AnswerInput = (p: Parameters<TypeUi['Input']>[0]) => {
   const C = ui(p.q).Input;

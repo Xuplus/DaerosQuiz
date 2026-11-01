@@ -17,7 +17,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
   const q = currentQuestion(g);
   let question = q && SHOWS_QUESTION.has(g.phase) ? toPublicQuestion(q) : null;
   // During the read-only intro, players see the question but not the answers.
-  if (question && g.phase === 'intro') question = { ...question, options: undefined };
+  if (question && g.phase === 'intro') question = { ...question, options: undefined, match: undefined };
   return {
     pin: g.pin,
     title: g.title,

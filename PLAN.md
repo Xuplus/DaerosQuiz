@@ -415,7 +415,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 9 ✅ | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them; `awards.test.ts`, checked in the browser with 5 bots + a phone |
 | 10 ✅ | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports; `wager.test.ts`, checked in the browser with 5 bots + a phone |
 | 11 ✅ | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (all earlier tests pass); new types playable on phones: `types.test.ts`, checked in the browser with 3 phones + presenter + report |
-| 12 | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter |
+| 12 ✅ | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter: `matchPin.test.ts`, checked in the browser with 14 bots + 3 phones + presenter + report |
 | 13+ | Other ideas from §13 | — |
 
 ---
@@ -476,8 +476,8 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Closest number** — slider or numeric input; points scale with distance from
   the true value (great for "how many…?" / "what year…?") → phase 11 (§14).
 - **Order it** — put items in sequence; partial credit per correct position → phase 11 (§14).
-- **Match pairs** — connect left column to right column → phase 12 (§14).
-- **Pin on image** — tap a map/photo; points by distance to the target → phase 12 (§14).
+- **Match pairs** — connect left column to right column → done in phase 12 (§14).
+- **Pin on image** — tap a map/photo; points by distance to the target → done in phase 12 (§14).
 - **Poll / opinion** — no correct answer, no points; shows live results or a
   word cloud. Great icebreakers.
 - **Majority wins** — points for picking what most players picked (pure social fun).
@@ -598,7 +598,7 @@ events only: each phase changes the protocol.
 | Ghost (off by default) | Most questions left unanswered while connected |
 | Wooden spoon (off by default) | Last place |
 | *Phase 10:* High roller / All in | Biggest wager won / went all in |
-| *Phase 11+:* Bullseye / Eagle eye | Exact number / closest pin |
+| *Phases 11–12:* Bullseye / Eagle eye | Most exact numbers / most often the closest pin |
 
 ### Phase 10 — Wager questions
 
@@ -638,6 +638,10 @@ The current three types keep working unchanged, and that's what the tests check.
 **Phase 11 as built.** Each type module now owns `accept` (does the answer fit this question), `solution` and `summarize` (the reveal: choice = picks per key; number = histogram + closest 3 + median; order = right per position + perfect count) and `describe` (CSV). `RevealInfo` is `{ solution, summary, answered, explanation }`; the host gets `solution` (was `correctKeys`) and `liveSummary` (was `liveCounts`). Answers are stored as the type's own JSON in `LivePlayer.answers` and `game_answers`; migration 008 unwraps old true/false and single rows, checkpoints from before are upgraded on restore (`fromKeys`, reveal rebuilt). Reports send `question` + `solution` + `summary`, rendered by the same client `Board` as the live reveal. On the client, `live/types.tsx` (`TYPE_UIS`) is the live half of the registry. `PlayerSelf.questionIndex` fixes a race where a new question's state arrived before the player's own view. Protocol 9.
 - **Closest number:** `answer`, `tolerance`, `maxDistance`, `decimals` (0–3), `unit`, optional `slider {min, max}`; on-screen keypad (a physical keyboard works too) or a slider. The histogram covers the slider, or ± the scoring window around the answer, with outlier bars at both ends. New award: Bullseye (most spot-on guesses).
 - **Order it:** 3–6 items, partial or all-or-nothing; tap in order, tap again to take one back; items are scrambled by a seed (the question id) and never shown in the right order; per-player shuffle with the quiz setting. Herd mentality only counts types with options to pick.
+
+**Phase 12 as built.** Protocol 10. A new optional registry hook `distance` (how far an answer landed) feeds the Eagle eye award: per scored question, the present player closest to the target (ties go to the faster one), counted only when at least 2 players pinned.
+- **Match pairs:** 3–5 pairs, each side text and/or image with its own id, partial or all-or-nothing. Both columns are scrambled by a seed (the question id); if the right column would line up with the left, it's rotated. Phones: tap either side, then its partner; a linked pair shares a letter and colour; tap a linked item to undo it. Reveal: the right pairs with % right per pair and how many matched every pair. CSV: "France → Paris | Spain → Madrid".
+- **Pin on image:** needs an image and a target; `radius` (full points) and `maxDistance` (0 points) are fractions of the image's **longer side**, using `aspect` (width / height, recorded by the editor when the image loads), so circles stay round on any picture. Pins are 0–1 fractions of the image. Phones: tap to place, zoom 1×/2×/3× to fine-tune, then "Pin it here". Reveal: every pin as a dot plus a heat map (canvas, alpha builds up, coloured blue → red), the target and its circle, the 3 closest players and how many landed inside. The question image isn't repeated in the header (`ownsImage`).
 
 - **Pin answers:** coordinates are stored as 0–1 fractions of the image, so screen size doesn't matter.
 - **Pin reveal:** 50 pins is a ~1 KB message.
