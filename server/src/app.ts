@@ -7,6 +7,7 @@ import { createApi } from './api';
 import { serveMedia } from './api/media';
 import type { DB } from './db';
 import { quizzesRepo } from './db/quizzes';
+import { purgePlayerNames } from './db/retention';
 import { settingsRepo } from './db/settings';
 import { usersRepo } from './db/users';
 import { sessionsRepo } from './auth/sessions';
@@ -105,9 +106,12 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   if (BASE) app.get(BASE, (_req, res) => res.redirect(`${BASE}/`));
   app.get(`${BASE}/*`, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 
+  const purgeNames = () => purgePlayerNames(db, settings.get().nameRetentionDays);
+  purgeNames();
   const sweep = () => {
     api.sweep();
     live.sweep();
+    purgeNames();
   };
   const close = (done?: () => void) => {
     games.shutdown();

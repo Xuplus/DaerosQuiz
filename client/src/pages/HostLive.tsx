@@ -141,6 +141,19 @@ export function HostLive() {
                 {!over && (
                   <button
                     className="ghost icon small"
+                    title={t('live_rename')}
+                    aria-label={t('live_rename')}
+                    onClick={() => {
+                      const name = prompt(t('live_rename_prompt', { name: p.name }), p.name)?.trim();
+                      if (name && name !== p.name) socket.emit('host:rename', { playerId: p.id, name }, ack);
+                    }}
+                  >
+                    ✎
+                  </button>
+                )}
+                {!over && (
+                  <button
+                    className="ghost icon small"
                     title={t('live_kick')}
                     aria-label={t('live_kick')}
                     onClick={() => {

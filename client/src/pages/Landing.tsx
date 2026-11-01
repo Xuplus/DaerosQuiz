@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { isNameAllowed } from '../../../shared/names';
 import { NAME_MAX, cleanName, isPin, type LiveErrorCode } from '../../../shared/protocol';
 import { useAuth } from '../auth';
 import { useT } from '../i18n';
@@ -20,6 +21,7 @@ export function Landing() {
     e.preventDefault();
     if (!isPin(pin)) return setError('game_not_found');
     if (!cleanName(name)) return setError('need_name');
+    if (!isNameAllowed(name)) return setError('name_not_allowed');
     setError(null);
     setBusy(true);
     try {
@@ -66,6 +68,9 @@ export function Landing() {
         <button className="primary big" disabled={busy || pin.length !== 6}>
           {t('join')}
         </button>
+        <p className="hint center">
+          {t('join_privacy')} <Link to="/privacy">{t('privacy_link')}</Link>
+        </p>
       </form>
 
       <section className="card">

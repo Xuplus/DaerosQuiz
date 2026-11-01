@@ -128,3 +128,34 @@ export function audit(
     `INSERT INTO audit_log (actor_id, action, target_type, target_id, detail_json, at) VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(actorId, action, target?.type ?? null, target?.id ?? null, detail === undefined ? null : JSON.stringify(detail), Date.now());
 }
+
+/**
+ * Delete an account and what only it owns, in one transaction. Its quizzes go
+ * (questions cascade; past games keep their snapshot, sessions cascade, audit
+ * and game rows lose the link). Its images that another host's quiz still uses
+ * move to that host; the rest are returned as refs for the caller to delete.
+ */
+export function deleteAccount(db: DB, userId: number): string[] {
+  return db.transaction(() => {
+    const media = db.prepare('SELECT id, ext FROM media WHERE owner_id = ?').all(userId) as { id: string; ext: string }[];
+    db.prepare('DELETE FROM quizzes WHERE owner_id = ?').run(userId);
+    const usedBy = db.prepare('SELECT q.owner_id FROM questions s JOIN quizzes q ON q.id = s.quiz_id WHERE s.data_json LIKE ? LIMIT 1');
+    const move = db.prepare('UPDATE media SET owner_id = ? WHERE id = ?');
+    const drop = db.prepare('DELETE FROM media WHERE id = ?');
+    const orphans: string[] = [];
+    for (const m of media) {
+      const other = usedBy.get(`%${m.id}%`) as { owner_id: number } | undefined;
+      if (other) move.run(other.owner_id, m.id);
+      else {
+        drop.run(m.id);
+        orphans.push(`${m.id}.${m.ext}`);
+      }
+    }
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    return orphans;
+  })();
+}
+
+export function activeAdminCount(db: DB): number {
+  return (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'").get() as { n: number }).n;
+}

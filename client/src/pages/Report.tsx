@@ -131,7 +131,7 @@ export function Report() {
                 {players.map((p) => (
                   <tr key={p.rank}>
                     <td>{p.rank <= 3 ? ['🥇', '🥈', '🥉'][p.rank - 1] : p.rank}</td>
-                    <td className="name">{p.name}</td>
+                    <td className="name">{p.name || <span className="muted">{t('name_forgotten', { n: p.rank })}</span>}</td>
                     <td className="num">{p.score.toLocaleString(lang)}</td>
                     <td className="num">
                       {p.correctCount}/{game.questionsPlayed}

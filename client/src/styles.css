@@ -485,3 +485,11 @@ input.grow { flex: 1; min-width: 0; }
 .opt-bar span { display: block; height: 100%; background: var(--muted); border-radius: 5px; }
 .report-options li.correct .opt-bar span { background: var(--ok); }
 .opt-count { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Destructive actions */
+button.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); font-weight: 600; }
+button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg); }
+
+/* Privacy page */
+.privacy h3 { margin: 8px 0 0; }
+.privacy ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }

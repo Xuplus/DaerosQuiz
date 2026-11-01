@@ -14,6 +14,7 @@ import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
 import { Play } from './pages/Play';
 import { Present } from './pages/Present';
+import { Privacy } from './pages/Privacy';
 import { Report } from './pages/Report';
 import { Reports } from './pages/Reports';
 import { HostHome } from './pages/HostHome';
@@ -50,6 +51,7 @@ export function App() {
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
+              <Route path="/privacy" element={<Privacy />} />
               <Route path="/account" element={<RequireUser><Account /></RequireUser>} />
               <Route path="/host" element={<RequireUser><HostHome /></RequireUser>} />
               <Route path="/edit/:id" element={<RequireUser><Editor /></RequireUser>} />

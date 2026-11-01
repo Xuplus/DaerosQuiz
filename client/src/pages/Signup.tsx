@@ -83,6 +83,9 @@ export function Signup() {
         </label>
       )}
       <FormError err={err} />
+      <p className="hint">
+        {t('signup_privacy')} <Link to="/privacy">{t('privacy_link')}</Link>
+      </p>
       <button className="primary" disabled={busy}>
         {t('signup_submit')}
       </button>

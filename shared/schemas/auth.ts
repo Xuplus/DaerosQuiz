@@ -23,3 +23,6 @@ export const setStatusSchema = z.object({ status: z.enum(['active', 'disabled'])
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** Deleting your own account needs your password again. */
+export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { PublicUser } from '../../../shared/api';
-import { PASSWORD_MIN, changePasswordSchema } from '../../../shared/schemas/auth';
+import { PASSWORD_MIN, changePasswordSchema, deleteAccountSchema } from '../../../shared/schemas/auth';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { FormError, check, fromApi, type FormErr } from '../forms';
@@ -74,6 +74,48 @@ export function Account() {
           {t('save')}
         </button>
       </form>
+      {!forced && <DeleteAccount />}
     </>
+  );
+}
+
+/** Self-service account deletion: password again, then a last confirm. */
+function DeleteAccount() {
+  const t = useT();
+  const { setUser } = useAuth();
+  const navigate = useNavigate();
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState<FormErr | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const v = check(deleteAccountSchema, { password });
+    if ('err' in v) return setErr(v.err);
+    if (!confirm(t('delete_account_confirm'))) return;
+    setErr(null);
+    setBusy(true);
+    const r = await api('DELETE', '/auth/account', v.data);
+    setBusy(false);
+    if (!r.ok) return setErr(fromApi(r));
+    setUser(null);
+    navigate('/', { replace: true });
+  };
+
+  return (
+    <form className="card" onSubmit={submit} noValidate>
+      <h2>{t('delete_account_title')}</h2>
+      <p className="muted">
+        {t('delete_account_body')} <Link to="/privacy">{t('privacy_link')}</Link>
+      </p>
+      <label>
+        {t('current_password')}
+        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      <FormError err={err} />
+      <button className="danger" disabled={busy || !password}>
+        {t('delete_account_button')}
+      </button>
+    </form>
   );
 }

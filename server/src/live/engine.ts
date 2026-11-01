@@ -12,6 +12,7 @@ import {
   type QuestionResult,
   type RevealInfo,
 } from '../../../shared/protocol';
+import { isNameAllowed } from '../../../shared/names';
 import { answerKeysIfValid, answerKeysOf, grade, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
@@ -159,6 +160,7 @@ export function join(
   if (isOver(g)) return err('game_locked');
   if (g.locked) return err('game_locked');
   if (g.players.size >= g.maxPlayers) return err('game_full');
+  if (!isNameAllowed(o.name)) return err('name_not_allowed');
   const player: LivePlayer = {
     id: randomBytes(8).toString('hex'),
     clientId: o.clientId,
@@ -177,6 +179,18 @@ export function join(
   g.players.set(player.id, player);
   g.lastActivity = o.now;
   return { ok: true, player, rejoined: false };
+}
+
+/** Host renames a player (no blocklist: the host decides). Keeps names unique. */
+export function renamePlayer(g: LiveGame, playerId: string, wanted: string, now: number): Result {
+  const p = g.players.get(playerId);
+  if (!p) return err('not_in_game');
+  if (!cleanName(wanted)) return err('bad_request');
+  const old = p.name;
+  p.name = ''; // so the player's own current name doesn't count as taken
+  p.name = uniqueName(g, wanted);
+  if (p.name !== old) g.lastActivity = now;
+  return { ok: true };
 }
 
 /** Remove a player; kicked players can't come back with the same device. */

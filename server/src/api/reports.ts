@@ -15,6 +15,7 @@ const L = {
     questions: ['#', 'Question', 'Type', 'Points', 'Answered', 'Correct', 'Partly correct', '% correct', 'Avg time (ms)', 'Avg points'],
     answers: ['Rank', 'Player', '#', 'Question', 'Answer', 'Result', 'Points', 'Time (ms)'],
     true: 'True',
+    forgotten: (rank: number) => `Player ${rank}`,
     false: 'False',
     right: 'correct',
     partial: 'partly correct',
@@ -25,6 +26,7 @@ const L = {
     questions: ['#', 'Pregunta', 'Tipo', 'Puntos', 'Respuestas', 'Aciertos', 'Aciertos parciales', '% aciertos', 'Tiempo medio (ms)', 'Puntos medios'],
     answers: ['Puesto', 'Jugador', '#', 'Pregunta', 'Respuesta', 'Resultado', 'Puntos', 'Tiempo (ms)'],
     true: 'Verdadero',
+    forgotten: (rank: number) => `Jugador ${rank}`,
     false: 'Falso',
     right: 'correcta',
     partial: 'parcial',
@@ -103,7 +105,7 @@ export function reportRoutes(deps: { db: DB; results: ResultsRepo }) {
 
   function csvRows(report: GameReport, kind: 'players' | 'questions' | 'answers', t: (typeof L)[Lang], id: number): (readonly Cell[])[] {
     if (kind === 'players') {
-      return [t.players, ...report.players.map((p) => [p.rank, p.name, p.score, p.correctCount, p.answered, p.avgResponseMs])];
+      return [t.players, ...report.players.map((p) => [p.rank, p.name || t.forgotten(p.rank), p.score, p.correctCount, p.answered, p.avgResponseMs])];
     }
     if (kind === 'questions') {
       return [
@@ -122,7 +124,7 @@ export function reportRoutes(deps: { db: DB; results: ResultsRepo }) {
       t.answers,
       ...results.answerRows(id).map((a) => [
         a.rank,
-        a.name,
+        a.name || t.forgotten(a.rank),
         a.question_index + 1,
         report.questions[a.question_index]?.prompt ?? '',
         (JSON.parse(a.answer_json) as string[]).map((k) => label(a.question_index, k)).join(' | '),

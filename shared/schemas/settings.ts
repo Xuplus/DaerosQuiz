@@ -21,6 +21,8 @@ export const appSettingsSchema = z
     inviteCode: z.string().trim().max(40),
     maxPlayersPerGame: z.int().min(2).max(PLAYER_CAP),
     maxGamesPerHost: z.int().min(1).max(20),
+    /** Player names in past games are forgotten after this many days; 0 = keep them. */
+    nameRetentionDays: z.int().min(0).max(3650),
   })
   .refine((s) => s.signupPolicy !== 'invite' || s.inviteCode.length >= INVITE_CODE_MIN, { path: ['inviteCode'] });
 
@@ -31,6 +33,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   inviteCode: '',
   maxPlayersPerGame: PLAYER_CAP,
   maxGamesPerHost: 3,
+  nameRetentionDays: 90,
 };
 
 export const transferQuizSchema = z.object({ ownerId: z.int().positive() });

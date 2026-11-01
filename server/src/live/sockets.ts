@@ -7,7 +7,7 @@ import type { SettingsRepo } from '../db/settings';
 import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
-import { MAX_PLAYERS, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
+import { MAX_PLAYERS, findByClientId, join, next, removePlayer, renamePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -136,6 +136,20 @@ export function registerLiveSockets(
         auditIfAdmin(socket, g, 'game.kick', { player: p.name });
         manager.mutate(g, (now) => removePlayer(g, p.id, now, true));
       }),
+    );
+    socket.on('host:rename', (req, cb) =>
+      withHostGame((g) => {
+        const p = typeof req?.playerId === 'string' ? g.players.get(req.playerId) : undefined;
+        if (!p) return cb?.({ ok: false, error: 'not_in_game' });
+        if (typeof req.name !== 'string') return cb?.({ ok: false, error: 'bad_request' });
+        const old = p.name;
+        const r = manager.mutate(g, (now) => renamePlayer(g, p.id, req.name, now));
+        if (r.ok && p.name !== old) {
+          manager.sendSelf(g, p); // their own screen shows the new name
+          auditIfAdmin(socket, g, 'game.rename', { player: old, to: p.name });
+        }
+        cb?.(r);
+      }, cb),
     );
 
     socket.on('host:end', () =>

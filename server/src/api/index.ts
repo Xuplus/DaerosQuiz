@@ -30,7 +30,7 @@ export function createApi(deps: { db: DB; base: string; mediaDir: string; settin
   api.use(requireCsrfHeader);
   api.use(loadUser(users, sessions, cookie));
 
-  const auth = authRoutes({ db, users, sessions, settings, cookie });
+  const auth = authRoutes({ db, users, sessions, settings, cookie, games, mediaDir });
   const uploads = mediaRoutes({ media, mediaDir });
   api.use('/auth', auth.router);
   api.use('/admin', adminRoutes({ db, users, sessions, quizzes, settings, games }));

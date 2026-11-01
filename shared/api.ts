@@ -37,6 +37,7 @@ export type ApiErrorCode =
   | 'account_disabled'
   | 'must_change_password'
   | 'wrong_password'
+  | 'last_admin'
   | 'self_action'
   | 'conflict'
   | 'unsupported_media'
@@ -54,7 +55,8 @@ export type SignupResponse = ApiResult<{ status: UserStatus }>;
 export type UsersResponse = ApiResult<{ users: PublicUser[] }>;
 export type ResetPasswordResponse = ApiResult<{ tempPassword: string }>;
 /** Public: what the sign-up form should ask for (never the invite code itself). */
-export type SignupPolicyResponse = ApiResult<{ policy: SignupPolicy }>;
+/** Public: who may sign up, and how long player names are kept (for the privacy page). */
+export type SignupPolicyResponse = ApiResult<{ policy: SignupPolicy; nameRetentionDays: number }>;
 export type SettingsResponse = ApiResult<{ settings: AppSettings }>;
 
 /** A row in "My quizzes" / the library. */

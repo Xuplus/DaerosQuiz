@@ -1,9 +1,12 @@
+import fs from 'fs';
+import path from 'path';
 import { Router } from 'express';
 import type { MeResponse, SignupPolicyResponse, SignupResponse } from '../../../shared/api';
-import { changePasswordSchema, loginSchema, signupSchema } from '../../../shared/schemas/auth';
+import { changePasswordSchema, deleteAccountSchema, loginSchema, signupSchema } from '../../../shared/schemas/auth';
 import type { DB } from '../db';
 import type { SettingsRepo } from '../db/settings';
-import { audit, toPublic, type UsersRepo } from '../db/users';
+import { activeAdminCount, audit, deleteAccount, toPublic, type UsersRepo } from '../db/users';
+import type { GameManager } from '../live/manager';
 import {
   ah,
   clearSessionCookie,
@@ -19,8 +22,16 @@ import type { SessionsRepo } from '../auth/sessions';
 
 const MIN = 60_000;
 
-export function authRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; settings: SettingsRepo; cookie: CookieCtx }) {
-  const { db, users, sessions, settings, cookie } = deps;
+export function authRoutes(deps: {
+  db: DB;
+  users: UsersRepo;
+  sessions: SessionsRepo;
+  settings: SettingsRepo;
+  cookie: CookieCtx;
+  games: GameManager;
+  mediaDir: string;
+}) {
+  const { db, users, sessions, settings, cookie, games, mediaDir } = deps;
   const r = Router();
 
   const signupByIp = new RateLimiter(5, 60 * MIN);
@@ -28,7 +39,8 @@ export function authRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsR
   const loginByEmail = new RateLimiter(8, 10 * MIN);
 
   r.get('/signup-policy', (_req, res) => {
-    const out: SignupPolicyResponse = { ok: true, policy: settings.get().signupPolicy };
+    const { signupPolicy, nameRetentionDays } = settings.get();
+    const out: SignupPolicyResponse = { ok: true, policy: signupPolicy, nameRetentionDays };
     res.json(out);
   });
 
@@ -110,6 +122,25 @@ export function authRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsR
       audit(db, user.id, 'user.password_changed', { type: 'user', id: user.id });
       const out: MeResponse = { ok: true, user: toPublic(users.findById(user.id)!) };
       res.json(out);
+    }),
+  );
+
+  // Delete my account (password again). Live games I host end first.
+  r.delete(
+    '/account',
+    requireUser({ allowPwChange: true }),
+    ah(async (req, res) => {
+      const body = parseBody(deleteAccountSchema, req, res);
+      if (!body) return;
+      const user = req.user!;
+      if (!(await verifyPassword(body.password, user.passwordHash))) return fail(res, 400, 'wrong_password');
+      if (user.role === 'admin' && user.status === 'active' && activeAdminCount(db) <= 1) return fail(res, 409, 'last_admin');
+      for (const g of games.list()) if (g.hostId === user.id) games.endGame(g);
+      const orphans = deleteAccount(db, user.id);
+      for (const ref of orphans) fs.rm(path.join(mediaDir, ref), { force: true }, () => {});
+      audit(db, null, 'user.delete_self', { type: 'user', id: user.id });
+      clearSessionCookie(req, res, cookie);
+      res.json({ ok: true });
     }),
   );
 

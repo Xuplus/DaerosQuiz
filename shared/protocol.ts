@@ -4,7 +4,7 @@
 // sending messages the new server no longer understands.
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export interface HelloRequest {
   protocol: number;
@@ -126,6 +126,7 @@ export type LiveErrorCode =
   | 'game_not_found'
   | 'game_locked'
   | 'game_full'
+  | 'name_not_allowed'
   | 'kicked'
   | 'not_in_game'
   | 'quiz_not_found'
@@ -159,6 +160,7 @@ export interface ClientToServerEvents {
   'host:pause': (req: { paused: boolean }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
+  'host:rename': (req: { playerId: string; name: string }, cb: (res: Ack) => void) => void;
   'host:end': () => void;
 }
 

@@ -98,6 +98,17 @@ export function AdminSettings() {
         <p className="hint">{t('set_limits_hint')}</p>
       </fieldset>
 
+      <fieldset className="plain">
+        <h3>{t('set_privacy')}</h3>
+        <div className="settings-grid">
+          <label>
+            {t('set_retention')}
+            <input type="number" min={0} max={3650} value={s.nameRetentionDays} onChange={(e) => set('nameRetentionDays', Number(e.target.value))} />
+            <span className="hint">{t('set_retention_hint')}</span>
+          </label>
+        </div>
+      </fieldset>
+
       <FormError err={err} />
       <div className="row-actions">
         <button className="primary" disabled={busy || !dirty}>
