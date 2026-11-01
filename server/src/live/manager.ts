@@ -1,11 +1,11 @@
 import { randomInt } from 'crypto';
 import type { Server } from 'socket.io';
-import type { ClientToServerEvents, ServerToClientEvents } from '../../../shared/protocol';
+import { REACTIONS, REACTION_COOLDOWN_MS, type ClientToServerEvents, type ReactionBatch, type ServerToClientEvents } from '../../../shared/protocol';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
 import { saveResults } from '../db/results';
 import { checkpointsRepo, fromSnapshot } from './checkpoint';
-import { createGame, end, isOver, onDeadline, rankings, restoreAfterRestart, type LiveGame, type LivePlayer } from './engine';
+import { createGame, end, isOver, onDeadline, rankings, reactionsAllowed, restoreAfterRestart, type LiveGame, type LivePlayer } from './engine';
 import { hostView, publicView, selfView } from './views';
 
 export interface SocketData {
@@ -32,6 +32,8 @@ const ENDED_TTL_MS = 15 * 60_000;
 const ABANDONED_MS = 2 * 60 * 60_000;
 /** Changes that don't move the game on (joins, answers) are checkpointed at most this often. */
 const CHECKPOINT_MS = 2000;
+/** Reactions are never relayed one by one: counts go out in one batch per window. */
+const REACTION_BATCH_MS = 500;
 
 /** What, if changed by a mutation, means everyone must hear about it right away. */
 const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.paused}`;
@@ -46,6 +48,8 @@ export class GameManager {
   private timers = new Map<string, { deadline: number; handle: NodeJS.Timeout }>();
   private pending = new Map<string, NodeJS.Timeout>();
   private saves = new Map<string, NodeJS.Timeout>();
+  private reactions = new Map<string, { counts: ReactionBatch; timer: NodeJS.Timeout }>();
+  private lastReaction = new Map<string, number>();
   private intervals: NodeJS.Timeout[] = [];
   private checkpoints: ReturnType<typeof checkpointsRepo>;
 
@@ -190,6 +194,29 @@ export class GameManager {
     this.timers.set(g.pin, { deadline, handle });
   }
 
+  /** Count a player's reaction into the game's next batch. False if not allowed or too soon. */
+  react(g: LiveGame, playerId: string, r: unknown): boolean {
+    if (!reactionsAllowed(g) || typeof r !== 'number' || !Number.isInteger(r) || r < 0 || r >= REACTIONS.length) return false;
+    const now = this.now();
+    const last = this.lastReaction.get(playerId);
+    if (last !== undefined && now - last < REACTION_COOLDOWN_MS) return false;
+    this.lastReaction.set(playerId, now);
+    let batch = this.reactions.get(g.pin);
+    if (!batch) {
+      batch = { counts: {}, timer: setTimeout(() => this.flushReactions(g.pin), REACTION_BATCH_MS) };
+      this.reactions.set(g.pin, batch);
+    }
+    batch.counts[r] = (batch.counts[r] ?? 0) + 1;
+    return true;
+  }
+
+  /** Volatile: on bad Wi-Fi a batch is dropped rather than queued (it's decoration). */
+  private flushReactions(pin: string): void {
+    const batch = this.reactions.get(pin);
+    this.reactions.delete(pin);
+    if (batch && this.games.has(pin)) this.io.to(playersRoom(pin)).to(hostsRoom(pin)).volatile.emit('game:reactions', batch.counts);
+  }
+
   /** Measure each player's round trip; half of it is credited back on their answers. */
   private pingAll(): void {
     for (const g of this.games.values()) {
@@ -216,6 +243,7 @@ export class GameManager {
 
   remove(g: LiveGame): void {
     this.clearTimers(g.pin);
+    for (const id of g.players.keys()) this.lastReaction.delete(id);
     this.games.delete(g.pin);
     this.deleteCheckpoint(g.pin);
     this.io.in(playersRoom(g.pin)).socketsLeave(playersRoom(g.pin));
@@ -239,6 +267,8 @@ export class GameManager {
     clearTimeout(this.timers.get(pin)?.handle);
     clearTimeout(this.pending.get(pin));
     clearTimeout(this.saves.get(pin));
+    clearTimeout(this.reactions.get(pin)?.timer);
+    this.reactions.delete(pin);
     this.timers.delete(pin);
     this.pending.delete(pin);
     this.saves.delete(pin);

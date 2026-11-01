@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
 import { ChoiceTile, Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader, choicesOf } from '../live/components';
 import { QrCode } from '../live/QrCode';
+import { ReactionLayer } from '../live/Reactions';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -106,6 +107,8 @@ export function Present() {
         {sound.on && sound.blocked ? <span className="present-sound-hint">🔈 {t('present_click_sound')}</span> : <span />}
         <span className="hint">{t('present_keys')}</span>
       </footer>
+
+      <ReactionLayer max={60} />
 
       {g.paused && (
         <div className="present-paused" role="status">

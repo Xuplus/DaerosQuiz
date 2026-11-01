@@ -8,6 +8,8 @@ export const quizSettingsSchema = z.object({
   speedWeight: z.number().min(0).max(1),
   /** +10% of a question's points per consecutive correct answer, capped at +50%. */
   streakBonus: z.boolean(),
+  /** +25% of a question's points for players below the median score when it opens (from question 2). */
+  comebackBonus: z.boolean().default(false),
   /** Seconds the question is shown before options unlock (reading isn't timed). */
   readSeconds: z.number().int().min(0).max(10),
   /** Move on from reveal/leaderboard without the host pressing Next. */
@@ -24,6 +26,7 @@ export type QuizSettings = z.infer<typeof quizSettingsSchema>;
 export const DEFAULT_SETTINGS: QuizSettings = {
   speedWeight: 0.5,
   streakBonus: false,
+  comebackBonus: false,
   readSeconds: 3,
   autoAdvance: false,
   shuffleOptions: true,

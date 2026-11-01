@@ -42,7 +42,8 @@ export function fromSnapshot(json: string): LiveGame | null {
     ...rest,
     // Added after version 1 shipped: older snapshots lack it.
     maxPlayers: rest.maxPlayers ?? MAX_PLAYERS,
-    players: new Map(players.map((p) => [p.id, { ...p, connected: false, socketId: null, answers: new Map(p.answers) }])),
+    reactionsOn: rest.reactionsOn ?? true,
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, connected: false, socketId: null, answers: new Map(p.answers) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };

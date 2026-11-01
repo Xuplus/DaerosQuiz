@@ -229,7 +229,7 @@ function SettingsPanel({
 }) {
   const t = useT();
   const s = doc.settings;
-  const check = (key: 'streakBonus' | 'autoAdvance' | 'shuffleOptions' | 'lockLobbyOnStart', label: string) => (
+  const check = (key: 'streakBonus' | 'comebackBonus' | 'autoAdvance' | 'shuffleOptions' | 'lockLobbyOnStart', label: string) => (
     <label className="check">
       <input type="checkbox" checked={s[key]} onChange={(e) => setSettings({ [key]: e.target.checked })} />
       {t(label)}
@@ -278,6 +278,7 @@ function SettingsPanel({
         </label>
       </div>
       {check('streakBonus', 'set_streak')}
+      {check('comebackBonus', 'set_comeback')}
       {check('shuffleOptions', 'set_shuffle')}
       {check('autoAdvance', 'set_auto')}
       {check('lockLobbyOnStart', 'set_lock')}

@@ -152,6 +152,14 @@ export function registerLiveSockets(
       }, cb),
     );
 
+    socket.on('host:reactions', (req) =>
+      withHostGame((g) =>
+        manager.mutate(g, () => {
+          g.reactionsOn = !!req?.on;
+        }),
+      ),
+    );
+
     socket.on('host:end', () =>
       withHostGame((g) => {
         auditIfAdmin(socket, g, 'game.end');
@@ -207,6 +215,11 @@ export function registerLiveSockets(
       cb(r);
       const p = g.players.get(playerId);
       if (r.ok && p) manager.sendSelf(g, p);
+    });
+
+    socket.on('player:react', (req) => {
+      const g = playerGame();
+      if (g) manager.react(g, socket.data.playerId!, req?.r);
     });
 
     socket.on('player:leave', () => {

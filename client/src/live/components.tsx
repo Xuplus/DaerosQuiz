@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { LeaderboardEntry } from '../../../shared/protocol';
+import { STREAK_FLAME, type LeaderboardEntry } from '../../../shared/protocol';
 import type { PublicQuestion } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
 import { mediaUrl } from '../media';
@@ -139,6 +139,21 @@ export function CountUp({ from, to, ms = 900 }: { from: number; to: number; ms?:
   return <>{n}</>;
 }
 
+/** 🔥 for a streak of STREAK_FLAME or more: bigger at 5, a blue (hotter) flame at 7. Shows `text`, or the streak length. */
+export function Flame({ streak, text }: { streak: number; text?: string }) {
+  const t = useT();
+  if (streak < STREAK_FLAME) return null;
+  const tier = streak >= 7 ? 3 : streak >= 5 ? 2 : 1;
+  return (
+    <span className={`flame flame-${tier}`} title={t('live_streak', { n: streak })}>
+      <span className="flame-icon" aria-hidden>
+        🔥
+      </span>
+      <b>{text ?? streak}</b>
+    </span>
+  );
+}
+
 /** ▲/▼ places gained or lost on the last question. */
 function Movement({ e }: { e: LeaderboardEntry }) {
   const d = e.prevRank === null ? 0 : e.prevRank - e.rank;
@@ -156,6 +171,7 @@ export function Leaderboard({ entries, highlight, animate }: { entries: Leaderbo
         <li key={e.playerId} className={e.playerId === highlight ? 'me' : ''} style={{ '--i': i } as CSSProperties}>
           <span className="lb-rank">{e.rank}</span>
           <span className="lb-name">{e.name}</span>
+          <Flame streak={e.streak} />
           {animate && <Movement e={e} />}
           {animate && e.gained > 0 && <span className="lb-gain">+{e.gained}</span>}
           <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>

@@ -411,7 +411,12 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 5 ✅ | **Hardening** — load test 200 bots (`npm run loadtest`), checkpoint/restore (`live_checkpoints`), graceful shutdown (`srv:restarting`), deploy gate, nightly backups (cron from `redeploy.sh`), protocol version check (live pages auto-reload) | 200 bots, p95 answer-ack < 150 ms (locally: 3 ms with all 200 answering within 0.5 s); restart mid-game recovers (killed process: checked in the browser; graceful restart: `restart.test.ts`) |
 | 6 ✅ | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI (users, quizzes incl. restore/transfer, live games, sign-up policy + limits, audit log; reports with per-question stats and CSV: `admin.test.ts`, checked in the browser) |
 | 7 🟡 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo; launch mitigations: player-name blocklist, host rename, privacy page + notes, account self-delete, player names forgotten after N days (setting) | Built and tested (`launch.test.ts`, checked in the browser); still to do: a real event with 50 players |
-| 8+ | Expansions from §13 | — |
+| 8 ✅ | **Flames, comeback, reactions** — streak flames, comeback bonus (setting), emoji reactions on phones + presenter (§14) | Reactions batched at 2 Hz; comeback set frozen at question start; `fun.test.ts`, checked in the browser with 6 bots + a phone |
+| 9 | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them |
+| 10 | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports |
+| 11 | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (tests); new types playable on phones |
+| 12 | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter |
+| 13+ | Other ideas from §13 | — |
 
 ---
 
@@ -469,10 +474,10 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
   and whitespace (big deal in Spanish: "corazon" = "corazón"), optional fuzzy
   match (Levenshtein ≤ 1–2).
 - **Closest number** — slider or numeric input; points scale with distance from
-  the true value (great for "how many…?" / "what year…?").
-- **Order it** — drag items into sequence; partial credit per correct position.
-- **Match pairs** — connect left column to right column.
-- **Pin on image** — tap a map/photo; points by distance to the target.
+  the true value (great for "how many…?" / "what year…?") → phase 11 (§14).
+- **Order it** — put items in sequence; partial credit per correct position → phase 11 (§14).
+- **Match pairs** — connect left column to right column → phase 12 (§14).
+- **Pin on image** — tap a map/photo; points by distance to the target → phase 12 (§14).
 - **Poll / opinion** — no correct answer, no points; shows live results or a
   word cloud. Great icebreakers.
 - **Majority wins** — points for picking what most players picked (pure social fun).
@@ -489,18 +494,18 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Lightning round** — a block of 5-second questions with double points.
 - **Self-paced / homework** — quiz stays open for a period; players go at their
   own speed; leaderboard at the end. Reuses persistence.
-- **Wager** — before the final question, players bet part of their score.
+- **Wager** — players bet part of their score on chosen questions → phase 10 (§14).
 
 ### Fun mechanics
 
 - **Power-ups** (limited uses per game, as score modifiers): 50/50, double points,
   extra time, "shield" for streaks.
 - **Golden question** — a hidden ×2 question revealed only after answering.
-- **Streak flames** and comeback bonus for players in the bottom half.
-- **Emoji reactions** from phones float over the presenter screen between questions.
+- **Streak flames** and comeback bonus for players in the bottom half → phase 8 (§14).
+- **Emoji reactions** from phones float over the presenter screen between questions → phase 8 (§14).
 - ~~**Podium animation**, sound effects and lobby music (presenter only, mutable).~~ Done in phase 4.
 - **Personal end-of-game card**: "fastest answer", "longest streak", "most
-  improved" — shareable image.
+  improved" — shareable image → phase 9 (§14).
 - **Spectator/TV mode** — anyone with the link watches the presenter view.
 
 ### Authoring & platform
@@ -516,3 +521,118 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Shared ElNuevos accounts** — if more games ever need logins, lift auth into a
   small shared service; keep the session/role layer behind an interface now so
   that move is possible.
+
+---
+
+## 14. Expansion plan (phases 8–12)
+
+Picked from §13 on 2026-11-01. They're ordered by event impact against effort and
+risk. Phases 8–9 only touch the existing question types. Phases 10–12 need the
+registry to grow past "pick option keys" first, so they come last. Push between
+events only: each phase changes the protocol.
+
+### Phase 8 — Flames, comeback, reactions
+
+**Streak flames.** This is visual only, because `streak` is already tracked.
+- Flame on the player's result screen at streak ≥ 3: 🔥 at 3, bigger at 5, colour change at 7.
+- The streak sits next to each name on the leaderboard and presenter.
+- `views.ts` adds `streak` to the leaderboard rows.
+
+**Comeback bonus.** A quiz setting next to the streak bonus, off by default.
+- **Who:** at question open, the engine freezes the set of players whose score is strictly below the median. From question 2 on, so nobody qualifies while everyone has 0.
+- **What:** a correct answer earns +25% of `P` (the same ×fraction rule as streaks).
+- **Phone:** shows a "comeback" badge while it applies.
+- Freezing the set at open means the target doesn't move mid-question, and the set goes into the checkpoint.
+- It stacks with the streak bonus, and it is the first real `ScoreModifier`.
+
+**Emoji reactions.** On phones *and* the presenter, in the lobby, reveal, leaderboard and podium. Never while a question is open: no distraction and no extra load during the answer storm.
+- **Palette:** a fixed set of 6 (😂 🔥 😮 👏 😭 💀). No free text, so nothing to moderate.
+- **Host toggle:** on by default.
+- **Rate limit:** one tap per player per 1 s; extra taps are dropped server-side.
+- **Network:** the server never relays single taps. It adds them up and broadcasts **one batch every 500 ms** with counts only (e.g. `{ "😂": 12, "🔥": 3 }`), sent as `volatile` so bad Wi-Fi drops it instead of queueing it.
+  - Cost: ≤ 2 small messages/s per socket. That's about 100 emits/s and ~5 KB/s for 50 players, against the 2 500 a naive relay would take.
+  - Clients turn the counts into floating emojis, with a cap on how many are on screen.
+
+### Phase 9 — End-of-game awards + personal card
+
+**Engine.** A pure `server/src/live/awards.ts` with a catalog. Each award has an `id`, a default EN/ES name and description, a default emoji, a minimum number of answered questions, and `compute(game) → { playerId, value }[]`.
+- Everything it needs is already in `LivePlayer.answers`.
+- It runs once at the podium. The result goes into the checkpoint and into a new `games.awards_json` column, so reports show it too.
+
+**Presenter.** After the podium, it cycles through up to 6 awards, one card each: image or emoji, name, winner, value.
+- Picking rule: favour awards whose winner doesn't have one yet, so they spread around the room.
+- Ties go to the faster player.
+
+**Phone: the personal card.** Every player gets one, award or not:
+- rank, score, accuracy;
+- best streak;
+- fastest correct answer;
+- the awards they won.
+- Later: "save as image" (canvas + Web Share).
+
+**Admin: Awards page.**
+- **Overrides:** an `award_overrides` table can turn each award on or off, rename it (EN/ES), change its description and give it an image (existing media upload). An award added in code shows up automatically with its defaults.
+- **Negative awards:** any "negative" award can be switched off. A few (Wooden spoon, Ghost) are off by default.
+
+**Award ideas.** ★ = the ones you asked for.
+
+| Award (working name) | Goes to |
+|---|---|
+| ★ Speed demon | Lowest average response time (≥ half the questions answered) |
+| ★ Best thinker | Highest average response time (same minimum) |
+| ★ On fire | Longest correct streak |
+| ★ Cold streak | Longest run of wrong or missed answers |
+| Quick draw | The single fastest correct answer of the game |
+| Buzzer beater | Most correct answers in the last 15% of the time |
+| Comeback kid | Biggest climb from their lowest rank (from question 3 on) to the final rank |
+| Perfectionist | Best accuracy (100% gets a special name) |
+| Lone genius | Most correct answers on questions fewer than 25% of players got right |
+| Herd mentality | Most often picked the most popular *wrong* answer |
+| Trigger happy | Most wrong answers given in under 2 s |
+| Metronome | Most consistent response times (lowest spread) |
+| Rollercoaster | Most rank changes across the game |
+| So close | Smallest gap to the player one place above, at the end |
+| Late bloomer | Best score over the last third of the quiz |
+| False start | Led early, finished outside the top 3 |
+| Never gave up | Answered every question, finished in the bottom 3 |
+| Ghost (off by default) | Most questions left unanswered while connected |
+| Wooden spoon (off by default) | Last place |
+| *Phase 10:* High roller / All in | Biggest wager won / went all in |
+| *Phase 11+:* Bullseye / Eagle eye | Exact number / closest pin |
+
+### Phase 10 — Wager questions
+
+**What it is.** A **per-question flag** (`wager: true`), so a host can mark question 5, 10 and 15. It isn't a game mode, so it works with any scored mode later (teams, lightning…). It's a `ScoreModifier`.
+
+**New phase `wager`.** It comes before the intro of a flagged question and lasts 10 s. Players can see the question's points and an optional author-written **hint** (e.g. "History"), never the prompt.
+- **The bet:** four buttons, 0 / 25 / 50 / 100% of the current score.
+- **Floor:** a player with less than `P` points may bet up to `P` anyway ("house money"), so the bottom half isn't locked out.
+
+**Rules.**
+- The question's normal points still apply.
+- On top of that, the bet is **won if `fraction = 1`** and lost otherwise, including no answer. It's lost, not refunded, when the player disconnects after betting.
+- The score never goes below 0.
+- A 0-point (warm-up) question can't be a wager question.
+
+**Network.** One ack per bet. The bets stay private until reveal. The presenter shows only "N players went all in".
+
+**Protocol + checkpoint.** A new phase plus a per-player `bet` field, so `PROTOCOL_VERSION` and `SNAPSHOT_VERSION` both bump.
+
+### Phases 11–12 — New question types
+
+**Registry refactor first.** Today every type is "options with keys": tallies, reveal distribution and `game_answers` all assume answer = key list. A refactor step comes first:
+- each type owns its answer shape, its live tally and its reveal summary;
+- the engine stores the answer as opaque JSON.
+
+The current three types keep working unchanged, and that's what the tests check.
+
+| Phase | Type | Player UI | Grading | Reveal |
+|---|---|---|---|---|
+| 11 | **Closest number** | Numeric keypad (slider optional per question) | Full points within a tolerance set by the author, falling off linearly to 0 at a "max distance" | The answer, a histogram of guesses, the closest players |
+| 11 | **Order it** (3–6 items) | **Tap in order** (1, 2, 3…), since drag is fiddly on phones; tap again to undo | Partial credit per item in the right position, or all-or-nothing | The correct order, % who got each position right |
+| 12 | **Match pairs** (3–5 pairs) | Tap a left item, then a right one; colours show the links | Partial credit per correct pair | Correct links, % per pair |
+| 12 | **Pin on image** | Tap the image; zoom on phones; confirm button | Full points within a radius, falling off to 0 at a max distance (both set by the author, in % of the image) | All pins as dots / a heat map over the image, plus the target |
+
+- **Pin answers:** coordinates are stored as 0–1 fractions of the image, so screen size doesn't matter.
+- **Pin reveal:** 50 pins is a ~1 KB message.
+- **Editor:** Pin on image is the heaviest one (placing the target and radius on the image), so it goes last.

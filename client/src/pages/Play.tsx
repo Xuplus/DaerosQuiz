@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import type { LiveErrorCode, PlayerSelf, PublicGameState } from '../../../shared/protocol';
+import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
-import { ChoiceTile, CountUp, Countdown, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { ChoiceTile, CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { useWakeLock } from '../live/useWakeLock';
 import { clientId, savedPin, setSavedPin, socket, syncClock } from '../socket';
 
@@ -79,6 +80,8 @@ export function Play() {
       </div>
       {game.paused && <div className="banner info center">⏸ {t(game.restored ? 'live_restored' : 'live_paused')}</div>}
       <PlayerPhase game={game} me={me} />
+      {game.reactions && <ReactionBar />}
+      <ReactionLayer max={14} />
     </div>
   );
 }
@@ -103,6 +106,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         <section className="card center">
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />}
           <p className="muted">{t('live_get_ready')}</p>
+          {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
           {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
         </section>
       );
@@ -181,6 +185,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     <section className="card answer-screen">
       <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />
       {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
+      {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {multi && <p className="hint center">{t('multi_hint')}</p>}
       <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
         {choices.map((c) => (
@@ -221,7 +226,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           +<CountUp from={0} to={r.points} />
         </p>
       )}
-      {r && r.streak > 1 && <p className="streak">🔥 {t('live_streak', { n: r.streak })}</p>}
+      {r && r.streak > 1 && <p className="streak">{r.streak >= STREAK_FLAME ? <Flame streak={r.streak} text={t('live_streak', { n: r.streak })} /> : t('live_streak', { n: r.streak })}</p>}
+      {r && r.comebackBonus > 0 && <p className="comeback">💪 {t('live_comeback_won', { n: r.comebackBonus })}</p>}
       <p className="hint">{t('live_correct_was')}</p>
       <div className="tiles small">
         {correct.map((c) => (

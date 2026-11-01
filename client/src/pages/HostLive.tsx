@@ -77,6 +77,12 @@ export function HostLive() {
               📺 {t('live_presenter')}
             </Link>
           )}
+          {g.phase !== 'ended' && (
+            <label className="check small" title={t('live_reactions_hint')}>
+              <input type="checkbox" checked={g.reactionsOn} onChange={(e) => socket.emit('host:reactions', { on: e.target.checked })} />
+              😂 {t('live_reactions')}
+            </label>
+          )}
           {!over && (
             <>
               <label className="check small">

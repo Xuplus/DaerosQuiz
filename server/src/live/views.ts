@@ -3,7 +3,7 @@
 // their own selfView; the host's control screen gets hostView.
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState } from '../../../shared/protocol';
 import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
-import { answeredCount, currentQuestion, rankings, type LiveGame, type LivePlayer } from './engine';
+import { answeredCount, currentQuestion, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -33,6 +33,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     closesAt: g.closesAt,
     reveal: g.phase === 'reveal' ? g.reveal : null,
     leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
+    reactions: reactionsAllowed(g),
     serverNow: now,
   };
 }
@@ -45,6 +46,7 @@ function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
     rank: i + 1,
     prevRank: g.prevRanks.get(p.id) ?? null,
     gained: p.lastResult?.questionIndex === g.questionIndex ? p.lastResult.points : 0,
+    streak: p.streak,
   }));
 }
 
@@ -72,6 +74,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     liveCounts,
     correctKeys: q ? answerKeysOf(q).correct : [],
     maxPlayers: g.maxPlayers,
+    reactionsOn: g.reactionsOn,
   };
 }
 
@@ -110,6 +113,7 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     score: p.score,
     rank: idx + 1,
     streak: p.streak,
+    comeback: p.comeback,
     myAnswer: p.answers.get(g.questionIndex)?.keys ?? null,
     optionOrder,
     lastResult: showResult ? p.lastResult : null,

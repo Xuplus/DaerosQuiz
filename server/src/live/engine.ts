@@ -24,6 +24,8 @@ export const ANSWER_GRACE_MS = 300;
 export const MAX_LATENCY_COMP_MS = 250;
 /** How long reveal/leaderboard stay up in auto-advance mode. */
 export const AUTO_ADVANCE_MS = 6000;
+/** Comeback bonus: this share of a question's points for players below the median score. */
+export const COMEBACK_SHARE = 0.25;
 /** Default and hard cap; each game takes its own `maxPlayers` from the admin settings. */
 export const MAX_PLAYERS = PLAYER_CAP;
 
@@ -51,6 +53,8 @@ export interface LivePlayer {
   joinedAt: number;
   answers: Map<number, LiveAnswer>;
   lastResult: QuestionResult | null;
+  /** Below the median score when the current question started (comeback bonus). */
+  comeback: boolean;
 }
 
 export interface LiveGame {
@@ -70,6 +74,8 @@ export interface LiveGame {
   locked: boolean;
   /** Player cap for this game (admin setting when it opened). */
   maxPlayers: number;
+  /** Host switch for emoji reactions. */
+  reactionsOn: boolean;
   /** -1 in the lobby. */
   questionIndex: number;
   introEndsAt: number | null;
@@ -107,6 +113,7 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
     remainingMs: null,
     locked: false,
     maxPlayers: Math.min(o.maxPlayers ?? MAX_PLAYERS, MAX_PLAYERS),
+    reactionsOn: true,
     questionIndex: -1,
     introEndsAt: null,
     openedAt: null,
@@ -126,6 +133,10 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
 
 export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.questions[g.questionIndex];
 export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'ended';
+
+/** Reactions only between questions: never while one is on screen (no distraction, no load during the answer storm). */
+const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium']);
+export const reactionsAllowed = (g: LiveGame) => g.reactionsOn && REACTION_PHASES.has(g.phase);
 
 // ------------------------------------------------------------------ players
 
@@ -175,6 +186,7 @@ export function join(
     joinedAt: o.now,
     answers: new Map(),
     lastResult: null,
+    comeback: false,
   };
   g.players.set(player.id, player);
   g.lastActivity = o.now;
@@ -226,6 +238,7 @@ export function start(g: LiveGame, now: number): Result {
 function enterQuestion(g: LiveGame, index: number, now: number): void {
   g.questionIndex = index;
   g.reveal = null;
+  markComeback(g);
   g.openedAt = null;
   g.closesAt = null;
   const readMs = g.doc.settings.readSeconds * 1000;
@@ -236,6 +249,19 @@ function enterQuestion(g: LiveGame, index: number, now: number): void {
   } else {
     openQuestion(g, now);
   }
+}
+
+/**
+ * Freeze who gets the comeback bonus for this question: players strictly below
+ * the median score. Not on the first question, when everyone is tied at 0.
+ */
+function markComeback(g: LiveGame): void {
+  const players = [...g.players.values()];
+  const on = g.doc.settings.comebackBonus && g.questionIndex > 0;
+  const s = players.map((p) => p.score).sort((a, b) => a - b);
+  const mid = s.length / 2;
+  const median = s.length % 2 ? s[Math.floor(mid)] : (s[mid - 1] + s[mid]) / 2;
+  for (const p of players) p.comeback = on && p.score < median;
 }
 
 function openQuestion(g: LiveGame, now: number): void {
@@ -272,13 +298,15 @@ function closeQuestion(g: LiveGame, now: number): void {
       : 0;
     // Streak bonus: +10% of the question's points per consecutive correct answer after the first, max +50%.
     if (points > 0 && s.streakBonus && p.streak > 1) points += Math.round(q.points * Math.min(0.5, 0.1 * (p.streak - 1)));
+    const comebackBonus = points > 0 && p.comeback ? Math.round(q.points * COMEBACK_SHARE * fraction) : 0;
+    points += comebackBonus;
     if (a) a.points = points;
     p.score += points;
     if (a && fraction === 1) {
       p.correctCount++;
       p.correctMs += a.responseMs;
     }
-    p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak };
+    p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus };
   }
 
   g.reveal = { correct, counts, answered, explanation: q.explanation };

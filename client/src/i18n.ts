@@ -361,6 +361,13 @@ const en: Dict = {
   audit_user_delete_self: 'deleted an account:',
   audit_game_rename: 'renamed a player in a game of',
 
+  // phase 8: streak flames, comeback bonus, reactions
+  set_comeback: 'Comeback bonus (+25% for players below the median score, from question 2)',
+  live_comeback_on: 'Comeback bonus: +25% if you get this one right',
+  live_comeback_won: '+{n} comeback bonus',
+  react_label: 'Send a reaction',
+  live_reactions: 'Reactions',
+  live_reactions_hint: 'Players can send emojis between questions',
   // live games
   act_play: 'Play',
   leave: 'Leave',
@@ -838,6 +845,13 @@ const es: Dict = {
   audit_user_delete_self: 'borró una cuenta:',
   audit_game_rename: 'renombró a un jugador en una partida de',
 
+  // phase 8: streak flames, comeback bonus, reactions
+  set_comeback: 'Bonus de remontada (+25% para quien esté por debajo de la mediana, desde la pregunta 2)',
+  live_comeback_on: 'Bonus de remontada: +25% si aciertas esta',
+  live_comeback_won: '+{n} de bonus de remontada',
+  react_label: 'Enviar una reacción',
+  live_reactions: 'Reacciones',
+  live_reactions_hint: 'Los jugadores pueden enviar emojis entre preguntas',
   act_play: 'Jugar',
   leave: 'Salir',
   back_home: 'Volver al inicio',

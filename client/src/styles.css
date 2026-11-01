@@ -443,6 +443,35 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 }
 .present-paused .hint { font-size: clamp(16px, 1.6vw, 28px); font-weight: 400; max-width: 40ch; text-align: center; padding: 0 16px; }
 
+/* Streak flames (Flame in live/components.tsx) */
+.flame { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 800; white-space: nowrap; color: #ffb35c; }
+.flame b { font-size: 0.85em; }
+.flame-icon { display: inline-block; }
+.flame-2 .flame-icon { font-size: 1.25em; }
+.flame-3 .flame-icon { font-size: 1.4em; filter: hue-rotate(190deg) saturate(1.6); }
+.flame-3 { color: #7cc8ff; }
+.flame-2 .flame-icon, .flame-3 .flame-icon { animation: flicker 0.9s ease-in-out infinite; }
+@keyframes flicker { 50% { transform: scale(1.12) rotate(-5deg); } }
+.leaderboard .flame { font-size: 14px; }
+.present .leaderboard .flame { font-size: 0.85em; }
+.verdict .streak .flame { font-size: 20px; }
+.comeback { color: var(--ok); font-weight: 700; margin: 4px 0; }
+.verdict .comeback { animation: pop-in 0.4s 0.5s both; }
+
+/* Emoji reactions (live/Reactions.tsx). Floats are removed after FLOAT_MS, so
+   ending invisible is fine; with reduced motion they just appear and go. */
+.reaction-bar { position: sticky; bottom: 0; display: flex; justify-content: center; gap: 6px; padding: 10px 0; background: var(--bg); z-index: 5; }
+.reaction-bar button { font-size: 26px; padding: 6px 8px; background: var(--card); border-radius: 12px; line-height: 1; }
+.reaction-bar button:disabled { opacity: 0.45; }
+.reaction-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 15; }
+.reaction-float { position: absolute; bottom: 12%; font-size: calc(30px * var(--s, 1)); animation: float-up 2.6s ease-out both; }
+.present .reaction-float { font-size: calc(clamp(40px, 4.5vw, 84px) * var(--s, 1)); }
+@keyframes float-up {
+  from { opacity: 0; transform: translate(0, 0) scale(0.5); }
+  12% { opacity: 1; transform: translate(0, -6vh) scale(1); }
+  to { opacity: 0; transform: translate(var(--dx, 0), -70vh) scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

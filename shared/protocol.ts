@@ -4,7 +4,7 @@
 // sending messages the new server no longer understands.
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export interface HelloRequest {
   protocol: number;
@@ -32,7 +32,12 @@ export interface LeaderboardEntry {
   prevRank: number | null;
   /** Points won on the last scored question. */
   gained: number;
+  /** Consecutive correct answers (🔥 from STREAK_FLAME). */
+  streak: number;
 }
+
+/** Streaks this long or longer get a flame. */
+export const STREAK_FLAME = 3;
 
 export interface RevealInfo {
   /** Tally keys of the correct answers (option ids, or 'true'/'false'). */
@@ -70,6 +75,8 @@ export interface PublicGameState {
   closesAt: number | null;
   reveal: RevealInfo | null;
   leaderboard: LeaderboardEntry[] | null;
+  /** Whether players may send emoji reactions right now (host setting + phase). */
+  reactions: boolean;
   serverNow: number;
 }
 
@@ -80,6 +87,8 @@ export interface QuestionResult {
   fraction: number;
   points: number;
   streak: number;
+  /** Part of `points` that came from the comeback bonus. */
+  comebackBonus: number;
 }
 
 /** One player's private view (sent only to that player's sockets). */
@@ -89,6 +98,8 @@ export interface PlayerSelf {
   score: number;
   rank: number;
   streak: number;
+  /** Below the median score: the comeback bonus applies to the current question. */
+  comeback: boolean;
   /** Tally keys of my answer to the current question, if I've answered. */
   myAnswer: string[] | null;
   /** Option ids in the order *this* player sees them (per-player shuffle). */
@@ -116,7 +127,16 @@ export interface HostGameState extends PublicGameState {
   correctKeys: string[];
   /** Player cap for this game. */
   maxPlayers: number;
+  /** Host switch for emoji reactions (on by default). */
+  reactionsOn: boolean;
 }
+
+/** The only emojis players can send. Index = what goes over the wire. */
+export const REACTIONS = ['😂', '🔥', '😮', '👏', '😭', '💀'] as const;
+/** One reaction per player per this long; the server drops extra taps. */
+export const REACTION_COOLDOWN_MS = 1000;
+/** Reaction counts since the last batch, by index into REACTIONS. */
+export type ReactionBatch = Record<number, number>;
 
 export type LiveErrorCode =
   | 'bad_request'
@@ -150,6 +170,8 @@ export interface ClientToServerEvents {
   'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   'player:leave': () => void;
+  /** An emoji reaction (index into REACTIONS); fire-and-forget, rate-limited, batched. */
+  'player:react': (req: { r: number }) => void;
 
   // Hosts (session cookie on the socket handshake).
   'host:open': (req: { quizId: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
@@ -161,6 +183,7 @@ export interface ClientToServerEvents {
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
   'host:rename': (req: { playerId: string; name: string }, cb: (res: Ack) => void) => void;
+  'host:reactions': (req: { on: boolean }) => void;
   'host:end': () => void;
 }
 
@@ -169,6 +192,8 @@ export interface ServerToClientEvents {
   'game:you': (s: PlayerSelf) => void;
   'game:kicked': () => void;
   'host:state': (s: HostGameState) => void;
+  /** Everyone's reactions, batched (≤ 2 per second, volatile). */
+  'game:reactions': (b: ReactionBatch) => void;
   /** Server-initiated ping; the ack round trip measures latency for fair timing. */
   'srv:ping': (cb: () => void) => void;
   /** The server is about to restart (a deploy): keep the page open, it reconnects by itself. */
