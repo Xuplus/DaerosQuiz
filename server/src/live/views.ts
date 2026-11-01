@@ -30,13 +30,20 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     openedAt: g.openedAt,
     closesAt: g.closesAt,
     reveal: g.phase === 'reveal' ? g.reveal : null,
-    leaderboard: SHOWS_BOARD.has(g.phase) ? board(ranked) : null,
+    leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
     serverNow: now,
   };
 }
 
-function board(ranked: LivePlayer[]): LeaderboardEntry[] {
-  return ranked.slice(0, LEADERBOARD_SIZE).map((p, i) => ({ playerId: p.id, name: p.name, score: p.score, rank: i + 1 }));
+function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
+  return ranked.slice(0, LEADERBOARD_SIZE).map((p, i) => ({
+    playerId: p.id,
+    name: p.name,
+    score: p.score,
+    rank: i + 1,
+    prevRank: g.prevRanks.get(p.id) ?? null,
+    gained: p.lastResult?.questionIndex === g.questionIndex ? p.lastResult.points : 0,
+  }));
 }
 
 export function hostView(g: LiveGame, now: number): HostGameState {
@@ -51,7 +58,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     ...publicView(g, now, ranked),
     // The host sees answer options even during the intro.
     question: q && (SHOWS_QUESTION.has(g.phase) || g.phase === 'leaderboard') ? toPublicQuestion(q) : null,
-    leaderboard: g.phase === 'lobby' ? null : board(ranked),
+    leaderboard: g.phase === 'lobby' ? null : board(g, ranked),
     quizId: g.quizId,
     players: (g.phase === 'lobby' ? [...g.players.values()] : ranked).map((p) => ({
       id: p.id,

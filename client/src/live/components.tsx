@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { LeaderboardEntry } from '../../../shared/protocol';
 import type { PublicQuestion } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
@@ -119,28 +119,59 @@ export function QuestionHeader({ q, index, count }: { q: PublicQuestion; index: 
   );
 }
 
-export function Leaderboard({ entries, highlight }: { entries: LeaderboardEntry[]; highlight?: string }) {
+/** Animate a number from `from` to `to` (shows `to` straight away for reduced motion). */
+export function CountUp({ from, to, ms = 900 }: { from: number; to: number; ms?: number }) {
+  const [n, setN] = useState(from);
+  useEffect(() => {
+    if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return setN(to);
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      setN(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [from, to, ms]);
+  return <>{n}</>;
+}
+
+/** ▲/▼ places gained or lost on the last question. */
+function Movement({ e }: { e: LeaderboardEntry }) {
+  const d = e.prevRank === null ? 0 : e.prevRank - e.rank;
+  if (!d) return <span className="lb-move" />;
+  return <span className={`lb-move ${d > 0 ? 'up' : 'down'}`}>{d > 0 ? `▲${d}` : `▼${-d}`}</span>;
+}
+
+/** `animate`: rows slide in one by one, with movement, points gained and a counting score. */
+export function Leaderboard({ entries, highlight, animate }: { entries: LeaderboardEntry[]; highlight?: string; animate?: boolean }) {
   const t = useT();
   if (!entries.length) return <p className="muted">{t('no_players_yet')}</p>;
   return (
-    <ol className="leaderboard">
-      {entries.map((e) => (
-        <li key={e.playerId} className={e.playerId === highlight ? 'me' : ''}>
+    <ol className={`leaderboard ${animate ? 'animate' : ''}`}>
+      {entries.map((e, i) => (
+        <li key={e.playerId} className={e.playerId === highlight ? 'me' : ''} style={{ '--i': i } as CSSProperties}>
           <span className="lb-rank">{e.rank}</span>
           <span className="lb-name">{e.name}</span>
-          <span className="lb-score">{e.score}</span>
+          {animate && <Movement e={e} />}
+          {animate && e.gained > 0 && <span className="lb-gain">+{e.gained}</span>}
+          <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>
         </li>
       ))}
     </ol>
   );
 }
 
-export function Podium({ entries }: { entries: LeaderboardEntry[] }) {
+/** With `staged`, places rise one at a time: 3rd, 2nd, then the winner at PODIUM_WINNER_MS. */
+export const PODIUM_WINNER_MS = 2600;
+
+export function Podium({ entries, staged }: { entries: LeaderboardEntry[]; staged?: boolean }) {
   const top = entries.slice(0, 3);
   // Display order 2nd, 1st, 3rd like a real podium.
   const order = [top[1], top[0], top[2]].filter(Boolean);
   return (
-    <div className="podium">
+    <div className={`podium ${staged ? 'staged' : ''}`}>
       {order.map((e) => (
         <div key={e.playerId} className={`podium-step place-${e.rank}`}>
           <span className="podium-medal">{['🥇', '🥈', '🥉'][e.rank - 1]}</span>

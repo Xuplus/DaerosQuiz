@@ -1,41 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { ChoiceTile, Countdown, Leaderboard, Podium, QuestionHeader, choicesOf } from '../live/components';
-import { socket, syncClock } from '../socket';
-
-/** Join link players can open directly (the landing page reads ?pin=). */
-const joinUrl = (pin: string) => `${location.origin}${import.meta.env.BASE_URL}?pin=${pin}`;
-const spacedPin = (pin: string) => `${pin.slice(0, 3)} ${pin.slice(3)}`;
+import { QrCode } from '../live/QrCode';
+import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
+import { socket } from '../socket';
 
 /**
  * The host's control screen. The game runs on the server; this page is just a
  * remote control, so it can be closed and re-opened (or opened on another
- * device) without affecting the game.
+ * device) without affecting the game. The big screen is the separate
+ * presenter view (Present.tsx).
  */
 export function HostLive() {
   const { pin = '' } = useParams();
   const t = useT();
-  const [g, setG] = useState<HostGameState | null>(null);
-  const [error, setError] = useState<LiveErrorCode | null>(null);
+  const { g, error } = useHostGame(pin);
   const [actionError, setActionError] = useState<LiveErrorCode | null>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const onState = (s: HostGameState) => {
-      syncClock(s.serverNow);
-      setG(s);
-    };
-    const attach = () => socket.emit('host:attach', { pin }, (r) => !r.ok && setError(r.error));
-    socket.on('host:state', onState);
-    socket.on('connect', attach);
-    if (socket.connected) attach();
-    return () => {
-      socket.off('host:state', onState);
-      socket.off('connect', attach);
-    };
-  }, [pin]);
 
   if (error) {
     return (
@@ -89,6 +72,11 @@ export function HostLive() {
         </div>
         <div className="row-actions">
           <span className="hint">👥 {g.playerCount}</span>
+          {g.phase !== 'ended' && (
+            <Link className="button" to={`/host/present/${g.pin}`} target={`dq-present-${g.pin}`} title={t('live_presenter_hint')}>
+              📺 {t('live_presenter')}
+            </Link>
+          )}
           {!over && (
             <>
               <label className="check small">
@@ -165,17 +153,22 @@ export function HostLive() {
 function HostStage({ g }: { g: HostGameState }) {
   const t = useT();
   const q = g.question;
-  // Hidden by default: this screen may be on a projector until the presenter view exists.
+  // Hidden by default, in case this screen is the one on the projector.
   const [peek, setPeek] = useState(false);
   const labels = { trueLabel: t('true'), falseLabel: t('false') };
 
   if (g.phase === 'lobby') {
     return (
       <div className="center lobby-stage">
-        <p>{t('live_join_at')}</p>
-        <p className="join-url">{joinUrl(g.pin).replace(/^https?:\/\//, '').replace(/\?pin=.*/, '')}</p>
-        <p className="hint">{t('live_with_pin')}</p>
-        <p className="pin-huge">{spacedPin(g.pin)}</p>
+        <div className="lobby-join">
+          <div>
+            <p>{t('live_join_at')}</p>
+            <p className="join-url">{joinHost()}</p>
+            <p className="hint">{t('live_with_pin')}</p>
+            <p className="pin-huge">{spacedPin(g.pin)}</p>
+          </div>
+          <QrCode className="lobby-qr" text={joinUrl(g.pin)} label={t('qr_alt')} />
+        </div>
         {g.playerCount === 0 && <p className="muted">{t('live_waiting_players')}</p>}
       </div>
     );

@@ -407,7 +407,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 1 ✅ | **DB + auth** — migrations runner, users/sessions, sign-up/login/logout, `create-admin`, roles middleware, rate limits, minimal admin user page, `npm run backup` | Admin can log in; pending host can be approved |
 | 2 ✅ | **Authoring** — question-type registry with the 3 MVP types, quiz CRUD API, image upload (question + options), editor UI, library, JSON import/export | Host builds and saves a 10-question quiz with images |
 | 3 ✅ | **Live engine** — GameManager, PIN, lifecycle state machine, server timing, scoring, redaction, reconnection; unit tests for scoring + state machine | Full game playable in two browser tabs |
-| 4 ◐ | **Game UIs** — player phone UI ✅, host control ✅ (leaderboard, podium, distribution, i18n); still to do: separate presenter view, QR code, sounds/animations | Playtest with real phones |
+| 4 ✅ | **Game UIs** — player phone UI, host control, presenter view (big screen, keyboard control), join QR code, synthesised sounds + lobby music, animations (staged podium, confetti, leaderboard movement), i18n | Playtest with real phones (still to do on a real network) |
 | 5 | **Hardening** — load test 200 bots, checkpoint/restore, graceful shutdown, deploy gate, backups, protocol version check | 200 bots, p95 answer-ack < 150 ms; restart mid-game recovers |
 | 6 | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI |
 | 7 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo | Real event with 50 players |
@@ -498,7 +498,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Golden question** — a hidden ×2 question revealed only after answering.
 - **Streak flames** and comeback bonus for players in the bottom half.
 - **Emoji reactions** from phones float over the presenter screen between questions.
-- **Podium animation**, sound effects and lobby music (presenter only, mutable).
+- ~~**Podium animation**, sound effects and lobby music (presenter only, mutable).~~ Done in phase 4.
 - **Personal end-of-game card**: "fastest answer", "longest streak", "most
   improved" — shareable image.
 - **Spectator/TV mode** — anyone with the link watches the presenter view.

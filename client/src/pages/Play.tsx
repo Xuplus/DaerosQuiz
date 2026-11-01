@@ -2,26 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import type { LiveErrorCode, PlayerSelf, PublicGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
-import { ChoiceTile, Countdown, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { ChoiceTile, CountUp, Countdown, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { useWakeLock } from '../live/useWakeLock';
 import { clientId, savedPin, setSavedPin, socket, syncClock } from '../socket';
-
-/** Keep the phone screen awake while playing (where supported). */
-function useWakeLock(): void {
-  useEffect(() => {
-    let lock: { release(): Promise<void> } | null = null;
-    const request = () => {
-      const wl = (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
-      wl?.request('screen').then((l) => (lock = l)).catch(() => {});
-    };
-    request();
-    const onVisible = () => document.visibilityState === 'visible' && request();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      void lock?.release().catch(() => {});
-    };
-  }, []);
-}
 
 /** The player's phone: rejoins on every (re)connect and renders the current phase. */
 export function Play() {
@@ -137,7 +120,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           <p className="big-number">#{me.rank}</p>
           <p>{t('n_points', { n: me.score })}</p>
           {me.ahead && <p className="muted">{t('live_behind', { gap: me.ahead.gap, name: me.ahead.name })}</p>}
-          {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} />}
+          {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate />}
         </section>
       );
 
@@ -225,12 +208,20 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const r = me.lastResult;
   const q = game.question;
   const verdict = !r?.answered ? 'none' : r.fraction === 1 ? 'right' : r.fraction > 0 ? 'partial' : 'wrong';
+  // A buzz you can feel without looking (Android; iOS has no vibration API).
+  useEffect(() => {
+    navigator.vibrate?.(verdict === 'right' ? 80 : verdict === 'partial' ? [50, 60, 50] : [30, 50, 30, 50, 30]);
+  }, [game.questionIndex]);
   const correct = q && game.reveal ? choicesOf(q, { trueLabel: t('true'), falseLabel: t('false') }).filter((c) => game.reveal!.correct.includes(c.key)) : [];
   return (
     <section className={`card center verdict verdict-${verdict}`}>
       <h2 className="verdict-title">{t(`live_verdict_${verdict}`)}</h2>
-      {r && r.points > 0 && <p className="big-number">+{r.points}</p>}
-      {r && r.streak > 1 && <p>🔥 {t('live_streak', { n: r.streak })}</p>}
+      {r && r.points > 0 && (
+        <p className="big-number">
+          +<CountUp from={0} to={r.points} />
+        </p>
+      )}
+      {r && r.streak > 1 && <p className="streak">🔥 {t('live_streak', { n: r.streak })}</p>}
       <p className="hint">{t('live_correct_was')}</p>
       <div className="tiles small">
         {correct.map((c) => (

@@ -67,3 +67,19 @@ test('socket connects on {BASE}/socket.io and says hello', async () => {
     socket.close();
   }
 });
+
+test('a connection reset during a WebSocket upgrade on another path does not crash the server', async () => {
+  const { connect: tcp } = await import('node:net');
+  const { port, hostname } = new URL(url);
+  const s = tcp(Number(port), hostname);
+  await new Promise<void>((r) => s.once('connect', () => r()));
+  s.write(
+    `GET ${BASE}/not-socket-io HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+      'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  s.resetAndDestroy(); // RST, like a client killed mid-handshake
+  await new Promise((r) => setTimeout(r, 200));
+  const res = await fetch(`${url}${BASE}/health`);
+  assert.equal(res.status, 200);
+});

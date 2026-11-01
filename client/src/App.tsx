@@ -8,6 +8,7 @@ import { Admin } from './pages/Admin';
 import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
 import { Play } from './pages/Play';
+import { Present } from './pages/Present';
 import { HostHome } from './pages/HostHome';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
@@ -42,6 +43,7 @@ export function App() {
               <Route path="/host" element={<RequireUser><HostHome /></RequireUser>} />
               <Route path="/edit/:id" element={<RequireUser><Editor /></RequireUser>} />
               <Route path="/host/live/:pin" element={<RequireUser><HostLive /></RequireUser>} />
+              <Route path="/host/present/:pin" element={<RequireUser><Present /></RequireUser>} />
               <Route path="/play" element={<Play />} />
               <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>} />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -97,8 +99,26 @@ function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const conn = useConnection();
+  const path = useLocation().pathname;
   // Authoring pages use the full width; player-facing pages stay phone-sized.
-  const wide = /^\/(host|edit|admin)/.test(useLocation().pathname);
+  const wide = /^\/(host|edit|admin)/.test(path);
+  const staleBanner = conn === 'stale' && (
+    <div className="banner error">
+      {t('conn_reload')}{' '}
+      <button className="link" onClick={() => location.reload()}>
+        {t('reload')}
+      </button>
+    </div>
+  );
+  // The presenter view is the whole screen: no header or footer.
+  if (path.startsWith('/host/present/')) {
+    return (
+      <div className="app bare">
+        {staleBanner}
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={`app ${wide ? 'wide' : ''}`}>
       <header className="topbar">
@@ -132,14 +152,7 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {conn === 'stale' && (
-        <div className="banner error">
-          {t('conn_reload')}{' '}
-          <button className="link" onClick={() => location.reload()}>
-            {t('reload')}
-          </button>
-        </div>
-      )}
+      {staleBanner}
 
       {children}
 

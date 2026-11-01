@@ -46,6 +46,10 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   // client (for rate limits) and req.secure true (for Secure cookies).
   app.set('trust proxy', 'loopback');
   const httpServer = createServer(app);
+  // Upgrade requests on other paths are held open by engine.io for a moment
+  // with no 'error' listener, so a client reset there was an uncaught
+  // exception that killed the process (and every live game with it).
+  httpServer.on('upgrade', (_req, socket) => socket.on('error', () => socket.destroy()));
 
   const io: IO = new Server(httpServer, {
     path: `${BASE}/socket.io`,

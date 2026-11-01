@@ -71,6 +71,8 @@ export interface LiveGame {
   /** When GameManager should call onDeadline (null = waiting for the host). */
   deadline: number | null;
   reveal: RevealInfo | null;
+  /** Ranks just before the last question was scored (leaderboard movement). */
+  prevRanks: Map<string, number>;
   players: Map<string, LivePlayer>;
   /** clientIds of kicked players. */
   banned: Set<string>;
@@ -102,6 +104,7 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
     closesAt: null,
     deadline: null,
     reveal: null,
+    prevRanks: new Map(),
     players: new Map(),
     banned: new Set(),
     createdAt: o.now,
@@ -230,6 +233,8 @@ function closeQuestion(g: LiveGame, now: number): void {
   const { all, correct } = answerKeysOf(q);
   const counts: Record<string, number> = Object.fromEntries(all.map((k) => [k, 0]));
   let answered = 0;
+  // Before the first question everyone is tied, so there's no movement to show.
+  g.prevRanks = i === 0 ? new Map() : new Map(rankings(g).map((p, r) => [p.id, r + 1]));
 
   for (const p of g.players.values()) {
     const a = p.answers.get(i);

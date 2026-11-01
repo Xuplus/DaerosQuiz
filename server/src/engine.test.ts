@@ -97,7 +97,9 @@ test('full flow: intro → open → answers → reveal → leaderboard/next → 
   // leaderboardEvery = 1 → leaderboard between questions.
   assert.ok(next(g, 10_000).ok);
   assert.equal(g.phase, 'leaderboard');
-  assert.equal(publicView(g, 10_000).leaderboard?.[0].name, 'Ana');
+  const lb1 = publicView(g, 10_000).leaderboard!;
+  assert.equal(lb1[0].name, 'Ana');
+  assert.deepEqual([lb1[0].gained, lb1[0].prevRank], [1000, null], 'no movement after the first question');
   assert.ok(next(g, 11_000).ok);
   assert.equal(g.phase, 'intro');
   assert.equal(g.questionIndex, 1);
@@ -123,6 +125,8 @@ test('full flow: intro → open → answers → reveal → leaderboard/next → 
   assert.ok(next(g, 40_000).ok);
   assert.equal(g.phase, 'podium', 'last question goes straight to the podium');
   assert.deepEqual(rankings(g).map((p) => p.name), ['Bob', 'Ana']);
+  const top = publicView(g, 40_000).leaderboard![0];
+  assert.deepEqual([top.name, top.rank, top.prevRank, top.gained], ['Bob', 1, 2, 1000], 'Bob overtook Ana on the last question');
   assert.ok(next(g, 41_000).ok);
   assert.equal(g.phase, 'ended');
 });

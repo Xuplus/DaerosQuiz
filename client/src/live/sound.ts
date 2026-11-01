@@ -1,0 +1,157 @@
+// Presenter sound effects and lobby music, synthesised with Web Audio (no
+// audio files to ship or license). Browsers only allow audio after a user
+// gesture, so the presenter calls unlockAudio() on the first click or key.
+import { useSyncExternalStore } from 'react';
+
+const KEY = 'daerosquiz.sound';
+
+let enabled = (() => {
+  try {
+    return localStorage.getItem(KEY) !== 'off';
+  } catch {
+    return true;
+  }
+})();
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+
+function audio(): AudioContext | null {
+  if (!enabled) return null;
+  if (!ctx) {
+    const AC = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.6;
+    master.connect(ctx.destination);
+    ctx.onstatechange = notify;
+  }
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+  return ctx;
+}
+
+/** Call from a click/keydown handler: creates or resumes the audio context. */
+export const unlockAudio = () => void audio();
+
+export function setSoundOn(on: boolean): void {
+  enabled = on;
+  try {
+    localStorage.setItem(KEY, on ? 'on' : 'off');
+  } catch {
+    /* not remembered */
+  }
+  if (on) audio();
+  else stopMusic();
+  notify();
+}
+
+/** { on, blocked }: blocked = sound is on but the browser hasn't allowed audio yet. */
+export function useSound(): { on: boolean; blocked: boolean } {
+  const snap = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => `${enabled}|${!ctx || ctx.state !== 'running'}`,
+  );
+  const [on, blocked] = snap.split('|');
+  return { on: on === 'true', blocked: on === 'true' && blocked === 'true' };
+}
+
+function note(freq: number, at: number, dur: number, { type = 'triangle', gain = 0.2 }: { type?: OscillatorType; gain?: number } = {}): void {
+  const c = ctx!;
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(gain, at + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g).connect(master!);
+  o.start(at);
+  o.stop(at + dur + 0.05);
+}
+
+const play = (fn: (t: number) => void) => {
+  const c = audio();
+  if (c && c.state === 'running') fn(c.currentTime + 0.01);
+};
+
+const C5 = 523.25, E5 = 659.25, G5 = 783.99, C6 = 1046.5;
+
+export const sfx = {
+  /** A player joined the lobby. */
+  join: () => play((t) => {
+    note(880, t, 0.08);
+    note(1320, t + 0.06, 0.12);
+  }),
+  /** Question shown (reading time starts). */
+  question: () => play((t) => {
+    note(392, t, 0.25, { type: 'sine', gain: 0.18 });
+    note(587.33, t + 0.1, 0.35, { type: 'sine', gain: 0.14 });
+  }),
+  /** Answers unlocked. */
+  open: () => play((t) => [C5, E5, G5, C6].forEach((f, i) => note(f, t + i * 0.06, 0.16, { type: 'square', gain: 0.06 }))),
+  /** Last seconds of the timer; `last` = the final second. */
+  tick: (last: boolean) => play((t) => note(last ? 1568 : 1046.5, t, 0.05, { type: 'sine', gain: 0.18 })),
+  /** Answer revealed. */
+  reveal: () => play((t) => {
+    note(E5, t, 0.7, { type: 'sine', gain: 0.25 });
+    note(987.77, t, 0.9, { type: 'sine', gain: 0.14 });
+    note(1318.5, t + 0.08, 1.0, { type: 'sine', gain: 0.1 });
+  }),
+  /** Leaderboard slides in. */
+  leaderboard: () => play((t) => [392, 440, 493.88, C5, 587.33, E5].forEach((f, i) => note(f, t + i * 0.05, 0.12, { gain: 0.12 }))),
+  /** Winner revealed on the podium. */
+  fanfare: () => play((t) => {
+    [392, C5, E5].forEach((f, i) => note(f, t + i * 0.12, 0.14, { type: 'square', gain: 0.07 }));
+    [C5, E5, G5, C6].forEach((f) => note(f, t + 0.4, 1.4, { gain: 0.1 }));
+  }),
+};
+
+// ---- lobby music: a soft arpeggio over C – Am – F – G, scheduled ahead in small chunks.
+const CHORDS = [
+  [261.63, 329.63, 392.0],
+  [220.0, 261.63, 329.63],
+  [174.61, 220.0, 261.63],
+  [196.0, 246.94, 293.66],
+];
+const ARP = [0, 1, 2, 1, 0, 1, 2, 1];
+const EIGHTH = 60 / 112 / 2;
+let musicTimer: number | null = null;
+let nextAt = 0;
+let step = 0;
+
+function scheduleMusic(): void {
+  const c = ctx;
+  if (!c || !enabled) return stopMusic();
+  if (c.state !== 'running') {
+    nextAt = c.currentTime + 0.1;
+    return;
+  }
+  while (nextAt < c.currentTime + 0.3) {
+    const chord = CHORDS[Math.floor(step / 8) % CHORDS.length];
+    const i = step % 8;
+    note(chord[ARP[i]] * 2, nextAt, 0.3, { type: 'sine', gain: 0.035 });
+    if (i % 4 === 0) note(chord[0] / 2, nextAt, 0.6, { gain: 0.06 });
+    nextAt += EIGHTH;
+    step++;
+  }
+}
+
+export function startMusic(): void {
+  if (musicTimer !== null) return;
+  const c = audio();
+  if (!c) return;
+  nextAt = c.currentTime + 0.1;
+  step = 0;
+  musicTimer = window.setInterval(scheduleMusic, 100);
+}
+
+export function stopMusic(): void {
+  if (musicTimer !== null) clearInterval(musicTimer);
+  musicTimer = null;
+}

@@ -332,3 +332,116 @@ button.tile:active { transform: scale(0.98); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
 .dot.on { background: var(--ok); }
 button.icon.small { width: 24px; height: 24px; font-size: 14px; }
+
+/* Join QR code (always dark on white, whatever the theme). */
+.qr { display: block; width: 100%; height: auto; border-radius: 8px; }
+.lobby-join { display: flex; align-items: center; justify-content: center; gap: 24px; flex-wrap: wrap; }
+.lobby-qr { width: 180px; }
+
+/* ---------- Animations (all switched off for reduced motion, below) ----------
+   Keyframes have no `to` frame, so the element's own opacity/transform (.tile.dim, :active) apply afterwards. */
+@keyframes pop-in { from { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.06); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(60px); } }
+@keyframes fade-up { from { opacity: 0; transform: translateY(12px); } }
+@keyframes bar-grow { from { width: 0; } }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+
+.tiles .tile { animation: pop-in 0.3s both; }
+.tiles .tile:nth-child(2) { animation-delay: 0.05s; }
+.tiles .tile:nth-child(3) { animation-delay: 0.1s; }
+.tiles .tile:nth-child(4) { animation-delay: 0.15s; }
+.tiles .tile:nth-child(5) { animation-delay: 0.2s; }
+.tiles .tile:nth-child(6) { animation-delay: 0.25s; }
+.tile-count .tile-bar { animation: bar-grow 0.9s ease-out both; }
+.verdict-title { animation: pop-in 0.4s both; }
+.verdict-wrong .verdict-title, .verdict-none .verdict-title { animation: shake 0.45s both; }
+.verdict .streak { animation: pop-in 0.4s 0.3s both; }
+
+.leaderboard.animate li { animation: slide-in 0.4s both; animation-delay: calc(var(--i, 0) * 0.12s); }
+.lb-move { width: 40px; font-size: 13px; font-weight: 700; text-align: right; }
+.lb-move.up { color: var(--ok); }
+.lb-move.down { color: var(--danger); }
+.lb-gain { font-size: 13px; color: var(--accent); font-weight: 700; min-width: 48px; text-align: right; }
+
+/* Staged podium: 3rd, then 2nd, then the winner (PODIUM_WINNER_MS = 2.6 s). */
+.podium.staged .podium-step { animation: rise 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.podium.staged .place-3 { animation-delay: 0.4s; }
+.podium.staged .place-2 { animation-delay: 1.4s; }
+.podium.staged .place-1 { animation-delay: 2.6s; }
+.podium.staged .place-1 .podium-medal { animation: pop-in 0.5s 3.2s both; }
+.after-podium { width: 100%; }
+.after-podium.staged { animation: fade-up 0.6s 3.6s both; }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+
+/* ---------- Presenter (big screen) ---------- */
+.app.bare { max-width: none; padding: 0; }
+.present {
+  min-height: 100vh; display: flex; flex-direction: column; gap: 2vh;
+  padding: clamp(12px, 2vw, 32px); font-size: clamp(16px, 1.5vw, 28px);
+}
+.present-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.present-title { font-weight: 700; color: var(--muted); }
+.present-join { font-size: 1.1em; }
+.present-join b { color: var(--accent); letter-spacing: 2px; }
+.present-tools { display: flex; align-items: center; gap: 8px; }
+.present-tools button { font-size: 1em; padding: 6px 10px; }
+.present-stage { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; width: 100%; max-width: 1600px; margin: 0 auto; }
+.present-foot { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; flex-wrap: wrap; }
+.present-sound-hint { color: #ffc45c; }
+.present-error { max-width: 560px; margin: 16px auto; }
+
+.present .hint { font-size: 0.7em; }
+.present .live-prompt { font-size: clamp(24px, 3.4vw, 64px); }
+.present .live-image { max-height: 36vh; }
+.present .countdown-num { font-size: 2em; min-width: 2em; }
+.present .countdown-track { height: 16px; border-radius: 8px; }
+.present .tiles { gap: 1.2vw; }
+.present .tiles.many { grid-template-columns: repeat(3, 1fr); }
+.present .tile { min-height: 11vh; font-size: clamp(18px, 2.2vw, 40px); padding: 1.2vw; border-radius: 16px; }
+.present .tile-shape { font-size: 1.2em; }
+.present .tile-num, .present .tile-correct { font-size: 1.3em; }
+.present .tile-count { height: 10px; }
+.present .tiles.has-images .tile-img { max-height: 22vh; object-fit: contain; aspect-ratio: auto; }
+.present .tile-img { width: 7vw; height: 7vw; }
+.present .explanation { font-size: 0.9em; padding: 12px 16px; animation: fade-up 0.5s 0.6s both; }
+.present-question { display: flex; flex-direction: column; gap: 2vh; width: 100%; align-items: center; }
+.present-answered { color: var(--muted); }
+.present-question > .countdown { max-width: 1000px; }
+
+.present-lobby { display: flex; flex-direction: column; gap: 4vh; width: 100%; align-items: center; }
+.present-join-box { display: flex; align-items: center; justify-content: center; gap: 5vw; flex-wrap: wrap; text-align: center; }
+.present-join-text { display: flex; flex-direction: column; gap: 1vh; }
+.present .join-url { font-size: clamp(22px, 2.6vw, 48px); }
+.present .pin-huge { font-size: clamp(64px, 10vw, 200px); }
+.present-qr { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; width: clamp(180px, 24vw, 420px); }
+.name-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-height: 30vh; overflow: hidden; }
+.name-chips li { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; font-weight: 700; animation: pop-in 0.35s both; }
+
+.present-board, .present-podium { display: flex; flex-direction: column; align-items: center; gap: 3vh; width: 100%; max-width: 1000px; }
+.present h2 { font-size: clamp(28px, 3vw, 56px); }
+.present .leaderboard { gap: 1.2vh; }
+.present .leaderboard li { padding: 1.4vh 1.6vw; border-radius: 12px; background: var(--card); }
+.present .lb-rank { width: 2em; }
+.present .lb-move, .present .lb-gain { font-size: 0.8em; width: auto; min-width: 3em; }
+.present .podium { gap: 2vw; }
+.present .podium-step { max-width: 300px; }
+.present .podium-medal { font-size: 2.4em; }
+.present .podium-score { font-size: 0.8em; }
+.present .podium-block { font-size: 2em; }
+.present .place-1 .podium-block { height: 22vh; }
+.present .place-2 .podium-block { height: 16vh; }
+.present .place-3 .podium-block { height: 11vh; }
+.present-podium { gap: 2vh; }
+/* Places 4–10 in two compact columns, so the whole result fits one screen. */
+.present .after-podium .leaderboard { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-template-columns: 1fr 1fr; gap: 1vh 1.5vw; }
+.present .after-podium .leaderboard li { padding: 0.9vh 1.2vw; }
+
+.present-paused {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10;
+  background: rgba(15, 18, 33, 0.75); font-size: clamp(32px, 5vw, 96px); font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

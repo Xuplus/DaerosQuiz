@@ -31,7 +31,7 @@ ElNuevos repo.
   - `db/results.ts` + migration `003_games.sql` — results written once at podium/end.
   - `scripts/` — `createAdmin.ts`, `backup.ts`.
   - `*.test.ts` (node:test via tsx) + `testUtil.ts` (in-memory DB server + cookie-keeping client).
-- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`, `Play` = player phone, `HostLive` = host control), `live/` (answer tiles, countdown, leaderboard, `useStartGame`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
+- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`, `Play` = player phone, `HostLive` = host control, `Present` = big screen: no header, keyboard Space/P/F/M), `live/` (answer tiles, countdown, leaderboard + podium, `useHostGame` = attach a host screen, `QrCode`, `sound.ts` = Web Audio sfx + lobby music, `Confetti`, `useWakeLock`, `useStartGame`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
 - `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
 
 ## Commands
@@ -54,7 +54,8 @@ Always run `npm run typecheck` and `npm run test` after changes.
 ## Conventions that matter (don't break these)
 
 - **Server-authoritative.** Clients send intents; scoring, timing and state live on the server. The server owns the clock — clients never report their own response time.
-- **Redaction.** Which option is correct must never reach a player before the REVEAL phase.
+- **Redaction.** Which option is correct must never reach a player before the REVEAL phase. The presenter view receives host state (with `correctKeys`) but must never render them before REVEAL.
+- **Motion.** Every animation is CSS (keyframes without a `to` frame, so `.dim`/`:active` still apply) or checks `prefers-reduced-motion`; the global reduced-motion rule in `styles.css` switches them off.
 - **Bump `PROTOCOL_VERSION`** in `shared/protocol.ts` whenever a socket event changes shape; stale tabs are told to reload.
 - **Persistent data lives in `DATA_DIR`** (default `~/.local/share/daerosquiz`), never in the repo — the webhook deploys with `git reset --hard`.
 - **Restart safety.** `/health` reports `liveGames`; `deploy/redeploy.sh` waits on it. Keep that field accurate.

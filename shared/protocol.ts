@@ -4,7 +4,7 @@
 // sending messages the new server no longer understands.
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export interface HelloRequest {
   protocol: number;
@@ -28,6 +28,10 @@ export interface LeaderboardEntry {
   name: string;
   score: number;
   rank: number;
+  /** Rank before the last scored question (null before the second question), for ▲/▼ movement. */
+  prevRank: number | null;
+  /** Points won on the last scored question. */
+  gained: number;
 }
 
 export interface RevealInfo {
