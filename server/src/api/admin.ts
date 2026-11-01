@@ -1,14 +1,42 @@
 import { Router, type Request, type Response } from 'express';
-import type { ResetPasswordResponse, UserStatus, UsersResponse } from '../../../shared/api';
+import type {
+  AuditEntry,
+  AuditResponse,
+  LiveGameSummary,
+  LiveGamesResponse,
+  QuizListResponse,
+  ResetPasswordResponse,
+  SettingsResponse,
+  UserStatus,
+  UsersResponse,
+} from '../../../shared/api';
 import { setRoleSchema, setStatusSchema } from '../../../shared/schemas/auth';
+import { appSettingsSchema, transferQuizSchema } from '../../../shared/schemas/settings';
 import type { DB } from '../db';
+import type { QuizzesRepo } from '../db/quizzes';
+import type { SettingsRepo } from '../db/settings';
 import { audit, toPublic, type User, type UsersRepo } from '../db/users';
 import { ah, fail, parseBody, requireAdmin, requireUser } from '../auth/middleware';
 import { hashPassword, tempPassword } from '../auth/password';
 import type { SessionsRepo } from '../auth/sessions';
+import type { GameManager } from '../live/manager';
 
-export function adminRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsRepo }) {
-  const { db, users, sessions } = deps;
+const AUDIT_PAGE = 100;
+/** Audit filters: an action prefix ('user.' matches user.approve, user.role, …). */
+const AUDIT_GROUPS = new Set(['user', 'quiz', 'game', 'settings']);
+
+const searchOf = (req: Request) => (typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : undefined);
+
+// Every mutation here writes an audit_log row (PLAN.md §8).
+export function adminRoutes(deps: {
+  db: DB;
+  users: UsersRepo;
+  sessions: SessionsRepo;
+  quizzes: QuizzesRepo;
+  settings: SettingsRepo;
+  games: GameManager;
+}) {
+  const { db, users, sessions, quizzes, settings, games } = deps;
   const r = Router();
   r.use(requireUser(), requireAdmin);
 
@@ -22,10 +50,12 @@ export function adminRoutes(deps: { db: DB; users: UsersRepo; sessions: Sessions
     return user;
   }
 
+  // ------------------------------------------------------------------ users
+
   r.get('/users', (req, res) => {
     const status = req.query.status;
     const filter = status === 'pending' || status === 'active' || status === 'disabled' ? (status as UserStatus) : undefined;
-    const out: UsersResponse = { ok: true, users: users.list(filter).map(toPublic) };
+    const out: UsersResponse = { ok: true, users: users.list(filter, searchOf(req)).map(toPublic) };
     res.json(out);
   });
 
@@ -65,6 +95,149 @@ export function adminRoutes(deps: { db: DB; users: UsersRepo; sessions: Sessions
       res.json(out);
     }),
   );
+
+  // ---------------------------------------------------------------- quizzes
+  // Live quizzes are edited through the normal editor (admins can edit any);
+  // here: the deleted ones, restoring them, and changing owners.
+
+  r.get('/quizzes', (req, res) => {
+    const out: QuizListResponse = { ok: true, quizzes: quizzes.list({ search: searchOf(req), deleted: req.query.deleted === '1' }) };
+    res.json(out);
+  });
+
+  r.post('/quizzes/:id/restore', (req, res) => {
+    const quiz = quizzes.meta(Number(req.params.id));
+    if (!quiz) return fail(res, 404, 'not_found');
+    if (quiz.deletedAt !== null) {
+      quizzes.restore(quiz.id);
+      audit(db, req.user!.id, 'quiz.restore', { type: 'quiz', id: quiz.id }, { owner: quiz.ownerId });
+    }
+    res.json({ ok: true });
+  });
+
+  r.post('/quizzes/:id/owner', (req, res) => {
+    const body = parseBody(transferQuizSchema, req, res);
+    if (!body) return;
+    const quiz = quizzes.meta(Number(req.params.id));
+    if (!quiz) return fail(res, 404, 'not_found');
+    const from = users.findById(quiz.ownerId);
+    const to = users.findById(body.ownerId);
+    if (!to || to.status !== 'active') return fail(res, 400, 'bad_request', ['ownerId']);
+    if (to.id !== quiz.ownerId) {
+      quizzes.setOwner(quiz.id, to.id);
+      audit(db, req.user!.id, 'quiz.transfer', { type: 'quiz', id: quiz.id }, { from: from?.displayName ?? quiz.ownerId, to: to.displayName });
+    }
+    res.json({ ok: true });
+  });
+
+  // ------------------------------------------------------------- live games
+
+  r.get('/games/live', (_req, res) => {
+    const names = new Map<number, string>();
+    const hostName = (id: number) => {
+      if (!names.has(id)) names.set(id, users.findById(id)?.displayName ?? '?');
+      return names.get(id)!;
+    };
+    const list = games.list().map((g): LiveGameSummary => {
+      const players = [...g.players.values()];
+      return {
+        pin: g.pin,
+        title: g.title,
+        quizId: g.quizId,
+        hostId: g.hostId,
+        hostName: hostName(g.hostId),
+        phase: g.phase,
+        paused: g.paused,
+        questionIndex: g.questionIndex,
+        questionCount: g.doc.questions.length,
+        players: players.length,
+        connected: players.filter((p) => p.connected).length,
+        createdAt: g.createdAt,
+        startedAt: g.startedAt,
+        lastActivity: g.lastActivity,
+      };
+    });
+    const out: LiveGamesResponse = { ok: true, games: list };
+    res.json(out);
+  });
+
+  r.post('/games/:pin/end', (req, res) => {
+    const g = games.get(String(req.params.pin));
+    if (!g) return fail(res, 404, 'not_found');
+    if (g.phase !== 'ended') {
+      audit(db, req.user!.id, 'game.end', { type: 'quiz', id: g.quizId }, { pin: g.pin, title: g.title, hostId: g.hostId });
+      games.endGame(g);
+    }
+    res.json({ ok: true });
+  });
+
+  // --------------------------------------------------------------- settings
+
+  r.get('/settings', (_req, res) => {
+    const out: SettingsResponse = { ok: true, settings: settings.get() };
+    res.json(out);
+  });
+
+  r.put('/settings', (req, res) => {
+    const body = parseBody(appSettingsSchema, req, res);
+    if (!body) return;
+    const before = settings.get();
+    const changed = settings.set(body);
+    if (changed.length) {
+      // The invite code itself stays out of the log.
+      const detail = Object.fromEntries(
+        changed.map((k) => [k, k === 'inviteCode' ? 'changed' : { from: before[k], to: body[k] }]),
+      );
+      audit(db, req.user!.id, 'settings.update', undefined, detail);
+    }
+    const out: SettingsResponse = { ok: true, settings: settings.get() };
+    res.json(out);
+  });
+
+  // -------------------------------------------------------------- audit log
+
+  r.get('/audit', (req, res) => {
+    const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
+    const group = typeof req.query.group === 'string' && AUDIT_GROUPS.has(req.query.group) ? req.query.group : null;
+    const rows = db
+      .prepare(
+        `SELECT a.id, a.at, a.action, a.actor_id, au.display_name AS actor_name, a.target_type, a.target_id, a.detail_json,
+           CASE a.target_type WHEN 'user' THEN tu.display_name WHEN 'quiz' THEN tq.title WHEN 'game' THEN tg.title END AS target_label
+         FROM audit_log a
+         LEFT JOIN users au ON au.id = a.actor_id
+         LEFT JOIN users tu ON a.target_type = 'user' AND tu.id = a.target_id
+         LEFT JOIN quizzes tq ON a.target_type = 'quiz' AND tq.id = a.target_id
+         LEFT JOIN games tg ON a.target_type = 'game' AND tg.id = a.target_id
+         WHERE a.id < ? ${group ? `AND a.action LIKE ?` : ''}
+         ORDER BY a.id DESC LIMIT ?`,
+      )
+      .all(...[before, ...(group ? [`${group}.%`] : []), AUDIT_PAGE + 1]) as {
+      id: number;
+      at: number;
+      action: string;
+      actor_id: number | null;
+      actor_name: string | null;
+      target_type: string | null;
+      target_id: number | null;
+      target_label: string | null;
+      detail_json: string | null;
+    }[];
+    const entries = rows.slice(0, AUDIT_PAGE).map(
+      (a): AuditEntry => ({
+        id: a.id,
+        at: a.at,
+        action: a.action,
+        actorId: a.actor_id,
+        actorName: a.actor_name,
+        targetType: a.target_type,
+        targetId: a.target_id,
+        targetLabel: a.target_label,
+        detail: a.detail_json ? (JSON.parse(a.detail_json) as Record<string, unknown>) : null,
+      }),
+    );
+    const out: AuditResponse = { ok: true, entries, more: rows.length > AUDIT_PAGE };
+    res.json(out);
+  });
 
   return r;
 }

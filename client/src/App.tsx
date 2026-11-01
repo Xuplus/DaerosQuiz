@@ -5,10 +5,17 @@ import { AuthProvider, useAuth } from './auth';
 import { LangContext, detectLang, saveLang, useLang, useT, type Lang } from './i18n';
 import { Account } from './pages/Account';
 import { Admin } from './pages/Admin';
+import { AdminAudit } from './pages/admin/Audit';
+import { AdminLiveGames } from './pages/admin/LiveGames';
+import { AdminQuizzes } from './pages/admin/Quizzes';
+import { AdminSettings } from './pages/admin/Settings';
+import { AdminUsers } from './pages/admin/Users';
 import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
 import { Play } from './pages/Play';
 import { Present } from './pages/Present';
+import { Report } from './pages/Report';
+import { Reports } from './pages/Reports';
 import { HostHome } from './pages/HostHome';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
@@ -49,7 +56,15 @@ export function App() {
               <Route path="/host/live/:pin" element={<RequireUser><HostLive /></RequireUser>} />
               <Route path="/host/present/:pin" element={<RequireUser><Present /></RequireUser>} />
               <Route path="/play" element={<Play />} />
-              <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>} />
+              <Route path="/reports" element={<RequireUser><Reports /></RequireUser>} />
+              <Route path="/reports/:id" element={<RequireUser><Report /></RequireUser>} />
+              <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>}>
+                <Route index element={<AdminUsers />} />
+                <Route path="quizzes" element={<AdminQuizzes />} />
+                <Route path="games" element={<AdminLiveGames />} />
+                <Route path="settings" element={<AdminSettings />} />
+                <Route path="audit" element={<AdminAudit />} />
+              </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Shell>
@@ -129,7 +144,7 @@ function Shell({ children }: { children: ReactNode }) {
   const conn = useConnection();
   const path = useLocation().pathname;
   // Authoring pages use the full width; player-facing pages stay phone-sized.
-  const wide = /^\/(host|edit|admin)/.test(path);
+  const wide = /^\/(host|edit|admin|reports)/.test(path);
   const staleBanner =
     conn === 'stale' ? (
       <div className="banner error">
@@ -167,6 +182,7 @@ function Shell({ children }: { children: ReactNode }) {
           {user ? (
             <nav className="usernav">
               <Link to="/host">{t('nav_my_quizzes')}</Link>
+              <Link to="/reports">{t('nav_reports')}</Link>
               {user.role === 'admin' && <Link to="/admin">{t('nav_admin')}</Link>}
               <Link to="/account" title={user.email}>{user.displayName}</Link>
               <button className="link" onClick={() => void logout().then(() => navigate('/'))}>

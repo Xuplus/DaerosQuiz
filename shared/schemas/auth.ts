@@ -9,7 +9,8 @@ export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const password = z.string().min(PASSWORD_MIN).max(200);
 export const displayName = z.string().trim().min(1).max(40);
 
-export const signupSchema = z.object({ email, displayName, password });
+// The invite code is only needed (and checked) when the sign-up policy is 'invite'.
+export const signupSchema = z.object({ email, displayName, password, inviteCode: z.string().trim().max(40).optional() });
 export const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
 export const changePasswordSchema = z.object({
   current: z.string().min(1).max(200),

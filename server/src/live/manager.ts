@@ -85,6 +85,11 @@ export class GameManager {
     return this.games.get(pin);
   }
 
+  /** Every game in memory, newest first (admin "Live games"). */
+  list(): LiveGame[] {
+    return [...this.games.values()].sort((a, b) => b.createdAt - a.createdAt);
+  }
+
   /** Games that are running or recently active (deploys wait for these). */
   countLive(): number {
     const now = this.now();
@@ -99,11 +104,11 @@ export class GameManager {
     return n;
   }
 
-  create(quizId: number, hostId: number, doc: QuizDoc): LiveGame {
+  create(quizId: number, hostId: number, doc: QuizDoc, maxPlayers?: number): LiveGame {
     let pin: string;
     do pin = String(randomInt(100000, 1000000));
     while (this.games.has(pin));
-    const g = createGame({ pin, quizId, hostId, doc, now: this.now() });
+    const g = createGame({ pin, quizId, hostId, doc, now: this.now(), maxPlayers });
     this.games.set(pin, g);
     return g;
   }
@@ -200,6 +205,13 @@ export class GameManager {
         });
       }
     }
+  }
+
+  /** End a game for everyone (host or admin). One ended from the lobby has nothing to show, so it goes right away. */
+  endGame(g: LiveGame): void {
+    const started = g.startedAt !== null;
+    this.mutate(g, (now) => end(g, now));
+    if (!started) this.remove(g);
   }
 
   remove(g: LiveGame): void {

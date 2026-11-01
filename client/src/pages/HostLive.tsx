@@ -106,9 +106,16 @@ export function HostLive() {
           <HostStage g={g} />
           {actionError && <p className="field-error">{t(`live_err_${actionError}`)}</p>}
           {g.phase === 'ended' ? (
-            <Link className="button primary big" to="/host">
-              {t('back_to_quizzes')}
-            </Link>
+            <div className="row-actions">
+              <Link className="button primary big" to="/host">
+                {t('back_to_quizzes')}
+              </Link>
+              {g.questionIndex >= 0 && (
+                <Link className="button big" to="/reports">
+                  📊 {t('see_reports')}
+                </Link>
+              )}
+            </div>
           ) : (
             <button
               className="primary big"

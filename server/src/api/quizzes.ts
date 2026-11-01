@@ -11,7 +11,7 @@ import {
 import type { DB } from '../db';
 import type { MediaRepo } from '../db/media';
 import { mediaRefsOf, type QuizzesRepo, type StoredQuiz } from '../db/quizzes';
-import { audit, type User } from '../db/users';
+import { audit, auditOnce, type User } from '../db/users';
 import { fail, parseBody, requireUser } from '../auth/middleware';
 
 /** Non-admin hosts can keep this many (non-deleted) quizzes. */
@@ -100,6 +100,8 @@ export function quizRoutes(deps: { db: DB; quizzes: QuizzesRepo; media: MediaRep
     if (media.missing(mediaRefsOf(body.doc)).length) return fail(res, 400, 'bad_request', ['media']);
     const saved = quizzes.save(quiz.id, body.doc, body.revision);
     if (saved === 'conflict') return fail(res, 409, 'conflict');
+    // An admin editing someone else's quiz is logged (once per sitting, not per autosave).
+    if (quiz.ownerId !== req.user!.id) auditOnce(db, req.user!.id, 'quiz.edit', { type: 'quiz', id: quiz.id }, 30 * 60_000);
     const out: SaveQuizResponse = { ok: true, ...saved };
     res.json(out);
   });

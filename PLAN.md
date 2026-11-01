@@ -409,7 +409,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 3 ✅ | **Live engine** — GameManager, PIN, lifecycle state machine, server timing, scoring, redaction, reconnection; unit tests for scoring + state machine | Full game playable in two browser tabs |
 | 4 ✅ | **Game UIs** — player phone UI, host control, presenter view (big screen, keyboard control), join QR code, synthesised sounds + lobby music, animations (staged podium, confetti, leaderboard movement), i18n | Playtest with real phones (still to do on a real network) |
 | 5 ✅ | **Hardening** — load test 200 bots (`npm run loadtest`), checkpoint/restore (`live_checkpoints`), graceful shutdown (`srv:restarting`), deploy gate, nightly backups (cron from `redeploy.sh`), protocol version check (live pages auto-reload) | 200 bots, p95 answer-ack < 150 ms (locally: 3 ms with all 200 answering within 0.5 s); restart mid-game recovers (killed process: checked in the browser; graceful restart: `restart.test.ts`) |
-| 6 | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI |
+| 6 ✅ | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI (users, quizzes incl. restore/transfer, live games, sign-up policy + limits, audit log; reports with per-question stats and CSV: `admin.test.ts`, checked in the browser) |
 | 7 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo | Real event with 50 players |
 | 8+ | Expansions from §13 | — |
 

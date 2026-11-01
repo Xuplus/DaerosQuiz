@@ -3,7 +3,7 @@
 // their own selfView; the host's control screen gets hostView.
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState } from '../../../shared/protocol';
 import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
-import { MAX_PLAYERS, answeredCount, currentQuestion, rankings, type LiveGame, type LivePlayer } from './engine';
+import { answeredCount, currentQuestion, rankings, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -71,7 +71,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     })),
     liveCounts,
     correctKeys: q ? answerKeysOf(q).correct : [],
-    maxPlayers: MAX_PLAYERS,
+    maxPlayers: g.maxPlayers,
   };
 }
 

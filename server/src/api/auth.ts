@@ -1,7 +1,8 @@
 import { Router } from 'express';
-import type { MeResponse, SignupResponse } from '../../../shared/api';
+import type { MeResponse, SignupPolicyResponse, SignupResponse } from '../../../shared/api';
 import { changePasswordSchema, loginSchema, signupSchema } from '../../../shared/schemas/auth';
 import type { DB } from '../db';
+import type { SettingsRepo } from '../db/settings';
 import { audit, toPublic, type UsersRepo } from '../db/users';
 import {
   ah,
@@ -18,32 +19,42 @@ import type { SessionsRepo } from '../auth/sessions';
 
 const MIN = 60_000;
 
-export function authRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; cookie: CookieCtx }) {
-  const { db, users, sessions, cookie } = deps;
+export function authRoutes(deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; settings: SettingsRepo; cookie: CookieCtx }) {
+  const { db, users, sessions, settings, cookie } = deps;
   const r = Router();
 
   const signupByIp = new RateLimiter(5, 60 * MIN);
   const loginByIp = new RateLimiter(20, 10 * MIN);
   const loginByEmail = new RateLimiter(8, 10 * MIN);
 
+  r.get('/signup-policy', (_req, res) => {
+    const out: SignupPolicyResponse = { ok: true, policy: settings.get().signupPolicy };
+    res.json(out);
+  });
+
   r.post(
     '/signup',
     ah(async (req, res) => {
+      const { signupPolicy, inviteCode } = settings.get();
+      if (signupPolicy === 'closed') return fail(res, 403, 'signup_closed');
+      // Counts every attempt, so the invite code can't be guessed quickly either.
       if (!signupByIp.take(`ip:${req.ip}`)) return fail(res, 429, 'rate_limited');
       const body = parseBody(signupSchema, req, res);
       if (!body) return;
+      const invited = signupPolicy === 'invite';
+      if (invited && body.inviteCode?.toLowerCase() !== inviteCode.toLowerCase()) return fail(res, 400, 'bad_invite');
       if (users.findByEmail(body.email)) return fail(res, 409, 'email_taken');
-      // New hosts start pending: an admin must approve them before they can log in.
+      // Without an invite, new hosts start pending until an admin approves them.
       const passwordHash = await hashPassword(body.password);
       let user;
       try {
-        user = users.create({ email: body.email, displayName: body.displayName, passwordHash });
+        user = users.create({ email: body.email, displayName: body.displayName, passwordHash, status: invited ? 'active' : 'pending' });
       } catch (e) {
         // Lost a race with a concurrent signup for the same email.
         if ((e as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE') return fail(res, 409, 'email_taken');
         throw e;
       }
-      audit(db, null, 'user.signup', { type: 'user', id: user.id });
+      audit(db, null, 'user.signup', { type: 'user', id: user.id }, invited ? { invite: true } : undefined);
       const out: SignupResponse = { ok: true, status: user.status };
       res.status(201).json(out);
     }),

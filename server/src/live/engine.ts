@@ -14,6 +14,7 @@ import {
 } from '../../../shared/protocol';
 import { answerKeysIfValid, answerKeysOf, grade, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
+import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { scoreAnswer } from '../../../shared/scoring';
 
 /** Late answers within this window after the deadline still count (network jitter). */
@@ -22,7 +23,8 @@ export const ANSWER_GRACE_MS = 300;
 export const MAX_LATENCY_COMP_MS = 250;
 /** How long reveal/leaderboard stay up in auto-advance mode. */
 export const AUTO_ADVANCE_MS = 6000;
-export const MAX_PLAYERS = 200;
+/** Default and hard cap; each game takes its own `maxPlayers` from the admin settings. */
+export const MAX_PLAYERS = PLAYER_CAP;
 
 export interface LiveAnswer {
   keys: string[];
@@ -65,6 +67,8 @@ export interface LiveGame {
   /** Time left on the deadline when paused. */
   remainingMs: number | null;
   locked: boolean;
+  /** Player cap for this game (admin setting when it opened). */
+  maxPlayers: number;
   /** -1 in the lobby. */
   questionIndex: number;
   introEndsAt: number | null;
@@ -88,7 +92,7 @@ export interface LiveGame {
 export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: LiveErrorCode };
 const err = (error: LiveErrorCode) => ({ ok: false as const, error });
 
-export function createGame(o: { pin: string; quizId: number; hostId: number; doc: QuizDoc; now: number }): LiveGame {
+export function createGame(o: { pin: string; quizId: number; hostId: number; doc: QuizDoc; now: number; maxPlayers?: number }): LiveGame {
   return {
     pin: o.pin,
     quizId: o.quizId,
@@ -101,6 +105,7 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
     restored: false,
     remainingMs: null,
     locked: false,
+    maxPlayers: Math.min(o.maxPlayers ?? MAX_PLAYERS, MAX_PLAYERS),
     questionIndex: -1,
     introEndsAt: null,
     openedAt: null,
@@ -153,7 +158,7 @@ export function join(
   }
   if (isOver(g)) return err('game_locked');
   if (g.locked) return err('game_locked');
-  if (g.players.size >= MAX_PLAYERS) return err('game_full');
+  if (g.players.size >= g.maxPlayers) return err('game_full');
   const player: LivePlayer = {
     id: randomBytes(8).toString('hex'),
     clientId: o.clientId,

@@ -7,6 +7,7 @@ import { createApi } from './api';
 import { serveMedia } from './api/media';
 import type { DB } from './db';
 import { quizzesRepo } from './db/quizzes';
+import { settingsRepo } from './db/settings';
 import { usersRepo } from './db/users';
 import { sessionsRepo } from './auth/sessions';
 import { GameManager, type IO } from './live/manager';
@@ -67,6 +68,7 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   });
   const games = new GameManager(io, db);
   const restored = games.restore();
+  const settings = settingsRepo(db);
 
   // Built client (after `npm run build` in /client), under the base path.
   app.use(BASE || '/', express.static(clientDist));
@@ -81,12 +83,12 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
     res.json(body);
   });
 
-  // REST API: auth, admin, quizzes, image uploads.
-  const api = createApi({ db, base: BASE, mediaDir });
+  // REST API: auth, admin, quizzes, game reports, image uploads.
+  const api = createApi({ db, base: BASE, mediaDir, settings, games });
   app.use(`${BASE}/api`, api.router);
   app.use(`${BASE}/media`, serveMedia(mediaDir));
 
-  const live = registerLiveSockets(io, games, { users: usersRepo(db), sessions: sessionsRepo(db), quizzes: quizzesRepo(db) });
+  const live = registerLiveSockets(io, games, { db, users: usersRepo(db), sessions: sessionsRepo(db), quizzes: quizzesRepo(db), settings });
 
   io.on('connection', (socket) => {
     socket.on('hello', ({ protocol }, cb) => {

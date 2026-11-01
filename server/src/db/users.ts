@@ -58,12 +58,26 @@ export function usersRepo(db: DB) {
         .run(u.email, u.displayName, u.passwordHash, u.role ?? 'host', u.status ?? 'pending', Date.now());
       return this.findById(Number(info.lastInsertRowid))!;
     },
-    /** Pending first (they need action), then newest. */
-    list(status?: UserStatus): User[] {
-      const order = `ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC`;
-      const rows = status
-        ? db.prepare<[string], UserRow>(`SELECT * FROM users WHERE status = ? ${order}`).all(status)
-        : db.prepare<[], UserRow>(`SELECT * FROM users ${order}`).all();
+    /** Pending first (they need action), then newest. `search` matches name or email. */
+    list(status?: UserStatus, search?: string): User[] {
+      const where: string[] = [];
+      const params: string[] = [];
+      if (status) {
+        where.push('status = ?');
+        params.push(status);
+      }
+      const q = search?.trim();
+      if (q) {
+        const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+        where.push(`(display_name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')`);
+        params.push(like, like);
+      }
+      const rows = db
+        .prepare<string[], UserRow>(
+          `SELECT * FROM users ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+           ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC`,
+        )
+        .all(...params);
       return rows.map(fromRow);
     },
     setStatus(id: number, status: UserStatus): void {
@@ -91,6 +105,17 @@ export function usersRepo(db: DB) {
 }
 
 export type UsersRepo = ReturnType<typeof usersRepo>;
+
+/**
+ * Like audit(), but skipped if the same actor logged the same action on the
+ * same target within `windowMs` (an admin's autosaves on someone's quiz).
+ */
+export function auditOnce(db: DB, actorId: number, action: string, target: { type: string; id: number }, windowMs: number): void {
+  const recent = db
+    .prepare(`SELECT 1 FROM audit_log WHERE actor_id = ? AND action = ? AND target_type = ? AND target_id = ? AND at > ? LIMIT 1`)
+    .get(actorId, action, target.type, target.id, Date.now() - windowMs);
+  if (!recent) audit(db, actorId, action, target);
+}
 
 export function audit(
   db: DB,

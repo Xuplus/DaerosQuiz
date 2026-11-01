@@ -1,18 +1,17 @@
 import type { Socket } from 'socket.io';
 import { isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
 import { playIssues } from '../../../shared/questionTypes';
+import type { DB } from '../db';
 import type { QuizzesRepo } from '../db/quizzes';
-import type { User, UsersRepo } from '../db/users';
+import type { SettingsRepo } from '../db/settings';
+import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
-import { MAX_PLAYERS, end, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
+import { MAX_PLAYERS, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
 type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
-
-/** Live games a (non-admin) host may run at once. */
-const MAX_GAMES_PER_HOST = 3;
 
 /** Real client IP: Caddy (on loopback) puts it in X-Forwarded-For. */
 function clientIp(socket: S): string {
@@ -25,9 +24,9 @@ function clientIp(socket: S): string {
 export function registerLiveSockets(
   io: IO,
   manager: GameManager,
-  deps: { users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo },
+  deps: { db: DB; users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo; settings: SettingsRepo },
 ): { sweep: () => void } {
-  const { users, sessions, quizzes } = deps;
+  const { db, users, sessions, quizzes, settings } = deps;
   // A whole venue often shares one public IP (Wi-Fi NAT), so joins are capped
   // loosely (games have MAX_PLAYERS anyway) and wrong PINs — guessing — tightly.
   const joinsByIp = new RateLimiter(MAX_PLAYERS + 50, 60_000);
@@ -47,6 +46,11 @@ export function registerLiveSockets(
     return u && u.status === 'active' && !u.mustChangePassword ? u : undefined;
   };
   const canHost = (u: User, g: LiveGame) => g.hostId === u.id || u.role === 'admin';
+  /** An admin acting on another host's game leaves an audit trail. */
+  const auditIfAdmin = (socket: S, g: LiveGame, action: string, detail?: Record<string, unknown>) => {
+    const u = hostUser(socket);
+    if (u && u.id !== g.hostId) audit(db, u.id, action, { type: 'quiz', id: g.quizId }, { pin: g.pin, title: g.title, hostId: g.hostId, ...detail });
+  };
 
   function attachHost(socket: S, g: LiveGame): void {
     if (socket.data.hostPin && socket.data.hostPin !== g.pin) socket.leave(hostsRoom(socket.data.hostPin));
@@ -90,8 +94,9 @@ export function registerLiveSockets(
       if (!quiz) return cb({ ok: false, error: 'quiz_not_found' });
       const issues = quiz.doc.questions.map((q, i) => ({ question: i, issues: playIssues(q) })).filter((x) => x.issues.length);
       if (quiz.doc.questions.length === 0 || issues.length) return cb({ ok: false, error: 'quiz_not_ready', issues });
-      if (u.role !== 'admin' && manager.countForHost(u.id) >= MAX_GAMES_PER_HOST) return cb({ ok: false, error: 'too_many_games' });
-      const g = manager.create(quiz.id, u.id, quiz.doc);
+      const limits = settings.get();
+      if (u.role !== 'admin' && manager.countForHost(u.id) >= limits.maxGamesPerHost) return cb({ ok: false, error: 'too_many_games' });
+      const g = manager.create(quiz.id, u.id, quiz.doc, limits.maxPlayersPerGame);
       attachHost(socket, g);
       cb({ ok: true, pin: g.pin });
     });
@@ -128,16 +133,15 @@ export function registerLiveSockets(
           ps.leave(playersRoom(g.pin));
           ps.data.pin = ps.data.playerId = undefined;
         }
+        auditIfAdmin(socket, g, 'game.kick', { player: p.name });
         manager.mutate(g, (now) => removePlayer(g, p.id, now, true));
       }),
     );
 
     socket.on('host:end', () =>
       withHostGame((g) => {
-        const started = g.startedAt !== null;
-        manager.mutate(g, (now) => end(g, now));
-        // A game ended from the lobby has nothing to show; drop it right away.
-        if (!started) manager.remove(g);
+        auditIfAdmin(socket, g, 'game.end');
+        manager.endGame(g);
       }),
     );
 

@@ -85,9 +85,12 @@ export function quizzesRepo(db: DB) {
       };
     },
 
-    /** ownerId set = "My quizzes"; unset = the whole library. Newest first. */
-    list(opts: { ownerId?: number; search?: string } = {}): QuizSummary[] {
-      const where = ['q.deleted_at IS NULL'];
+    /**
+     * ownerId set = "My quizzes"; unset = the whole library. Newest first.
+     * `deleted` lists the soft-deleted ones instead (admin), newest deletion first.
+     */
+    list(opts: { ownerId?: number; search?: string; deleted?: boolean } = {}): QuizSummary[] {
+      const where = [opts.deleted ? 'q.deleted_at IS NOT NULL' : 'q.deleted_at IS NULL'];
       const params: (string | number)[] = [];
       if (opts.ownerId !== undefined) {
         where.push('q.owner_id = ?');
@@ -101,19 +104,20 @@ export function quizzesRepo(db: DB) {
       }
       const rows = db
         .prepare(
-          `SELECT q.id, q.title, q.description, q.language, q.owner_id, u.display_name AS owner_name, q.updated_at,
+          `SELECT q.id, q.title, q.description, q.language, q.owner_id, u.display_name AS owner_name, q.updated_at, q.deleted_at,
              (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id) AS question_count,
              (SELECT json_extract(x.data_json, '$.image') FROM questions x
                 WHERE x.quiz_id = q.id AND json_extract(x.data_json, '$.image') IS NOT NULL
                 ORDER BY x.position LIMIT 1) AS cover_image
            FROM quizzes q JOIN users u ON u.id = q.owner_id
            WHERE ${where.join(' AND ')}
-           ORDER BY q.updated_at DESC
+           ORDER BY ${opts.deleted ? 'q.deleted_at' : 'q.updated_at'} DESC
            LIMIT 500`,
         )
         .all(...params) as (Omit<QuizRow, 'settings_json' | 'revision' | 'created_at'> & {
         question_count: number;
         cover_image: string | null;
+        deleted_at: number | null;
       })[];
       return rows.map((r) => ({
         id: r.id,
@@ -125,6 +129,7 @@ export function quizzesRepo(db: DB) {
         questionCount: r.question_count,
         coverImage: r.cover_image,
         updatedAt: r.updated_at,
+        deletedAt: r.deleted_at,
       }));
     },
 
@@ -167,6 +172,22 @@ export function quizzesRepo(db: DB) {
 
     softDelete(id: number): void {
       db.prepare('UPDATE quizzes SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
+    },
+
+    /** Owner and title of any quiz, deleted or not (admin actions). */
+    meta(id: number): { id: number; ownerId: number; title: string; deletedAt: number | null } | undefined {
+      const r = db.prepare('SELECT id, owner_id, title, deleted_at FROM quizzes WHERE id = ?').get(id) as
+        | { id: number; owner_id: number; title: string; deleted_at: number | null }
+        | undefined;
+      return r && { id: r.id, ownerId: r.owner_id, title: r.title, deletedAt: r.deleted_at };
+    },
+
+    restore(id: number): void {
+      db.prepare('UPDATE quizzes SET deleted_at = NULL WHERE id = ?').run(id);
+    },
+
+    setOwner(id: number, ownerId: number): void {
+      db.prepare('UPDATE quizzes SET owner_id = ? WHERE id = ?').run(ownerId, id);
     },
   };
 }

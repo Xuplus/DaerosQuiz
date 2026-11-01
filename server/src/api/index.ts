@@ -2,16 +2,21 @@ import express, { Router, type ErrorRequestHandler } from 'express';
 import type { DB } from '../db';
 import { mediaRepo } from '../db/media';
 import { quizzesRepo } from '../db/quizzes';
+import { resultsRepo } from '../db/results';
+import type { SettingsRepo } from '../db/settings';
 import { usersRepo } from '../db/users';
 import { fail, loadUser, requireCsrfHeader } from '../auth/middleware';
 import { sessionsRepo } from '../auth/sessions';
+import type { GameManager } from '../live/manager';
 import { adminRoutes } from './admin';
 import { authRoutes } from './auth';
 import { mediaRoutes } from './media';
 import { quizRoutes } from './quizzes';
+import { reportRoutes } from './reports';
 
 /** The REST API, mounted at {BASE}/api. Returns the router plus a periodic sweep. */
-export function createApi({ db, base, mediaDir }: { db: DB; base: string; mediaDir: string }) {
+export function createApi(deps: { db: DB; base: string; mediaDir: string; settings: SettingsRepo; games: GameManager }) {
+  const { db, base, mediaDir, settings, games } = deps;
   const users = usersRepo(db);
   const sessions = sessionsRepo(db);
   const quizzes = quizzesRepo(db);
@@ -25,11 +30,12 @@ export function createApi({ db, base, mediaDir }: { db: DB; base: string; mediaD
   api.use(requireCsrfHeader);
   api.use(loadUser(users, sessions, cookie));
 
-  const auth = authRoutes({ db, users, sessions, cookie });
+  const auth = authRoutes({ db, users, sessions, settings, cookie });
   const uploads = mediaRoutes({ media, mediaDir });
   api.use('/auth', auth.router);
-  api.use('/admin', adminRoutes({ db, users, sessions }));
+  api.use('/admin', adminRoutes({ db, users, sessions, quizzes, settings, games }));
   api.use('/quizzes', quizRoutes({ db, quizzes, media }));
+  api.use('/games', reportRoutes({ db, results: resultsRepo(db) }));
   api.use('/media', uploads.router);
 
   // Unknown API routes are a JSON 404, never the SPA's index.html.
