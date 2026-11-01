@@ -27,9 +27,9 @@ ElNuevos repo.
   - `db/` — SQLite (`better-sqlite3`). `index.ts` = open + migration runner; `migrations/NNN_*.sql` (never edit a shipped one — add a new file); `users.ts` = repo + `audit()`; `quizzes.ts` (questions stored as JSON rows with `schema_version`); `media.ts` (magic-byte sniffing).
   - `auth/` — scrypt passwords, sessions (hashed tokens), rate limiter, Express middleware (`requireUser`, `requireAdmin`, CSRF header check).
   - `api/` — REST under `{BASE}/api`: `auth.ts` (`/auth/signup|login|logout|me|password`), `admin.ts` (`/admin/users…`), `quizzes.ts` (`/quizzes` CRUD, `?scope=library`, `/import`, `/:id/duplicate`), `media.ts` (`POST /media` raw image body; files served at `{BASE}/media/<ref>`).
-  - `live/` — live games. `engine.ts` = **pure state machine** (fake-clock testable: lobby → intro → open → reveal → leaderboard → podium → ended, timing, scoring, streaks, pause); `views.ts` = **redaction** (public / self / host views); `manager.ts` = in-memory games, PINs, timers, coalesced broadcasts, RTT pings, results persistence; `sockets.ts` = socket handlers + cookie auth for hosts.
+  - `live/` — live games. `engine.ts` = **pure state machine** (fake-clock testable: lobby → intro → open → reveal → leaderboard → podium → ended, timing, scoring, streaks, pause); `views.ts` = **redaction** (public / self / host views); `manager.ts` = in-memory games, PINs, timers, coalesced broadcasts, RTT pings, results persistence; `sockets.ts` = socket handlers + cookie auth for hosts; `checkpoint.ts` = game snapshots in `live_checkpoints` (restored at boot).
   - `db/results.ts` + migration `003_games.sql` — results written once at podium/end.
-  - `scripts/` — `createAdmin.ts`, `backup.ts`.
+  - `scripts/` — `createAdmin.ts`, `backup.ts`, `loadtest.ts` (N bot players against a running server).
   - `*.test.ts` (node:test via tsx) + `testUtil.ts` (in-memory DB server + cookie-keeping client).
 - `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`, `Play` = player phone, `HostLive` = host control, `Present` = big screen: no header, keyboard Space/P/F/M), `live/` (answer tiles, countdown, leaderboard + podium, `useHostGame` = attach a host screen, `QrCode`, `sound.ts` = Web Audio sfx + lobby music, `Confetti`, `useWakeLock`, `useStartGame`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
 - `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
@@ -45,6 +45,7 @@ npm run test         # server tests: platform contract + auth/admin API
 npm run build
 npm run create-admin -- --email you@example.com   # create/promote an admin (prompts for password)
 npm run backup       # online SQLite backup into DATA_DIR/backups (keeps 14)
+LOADTEST_EMAIL=… LOADTEST_PASSWORD=… npm run loadtest -- --url http://localhost:3002 --bots 200
 ```
 
 Add new test files to the `test` script in `server/package.json`.
@@ -58,7 +59,7 @@ Always run `npm run typecheck` and `npm run test` after changes.
 - **Motion.** Every animation is CSS (keyframes without a `to` frame, so `.dim`/`:active` still apply) or checks `prefers-reduced-motion`; the global reduced-motion rule in `styles.css` switches them off.
 - **Bump `PROTOCOL_VERSION`** in `shared/protocol.ts` whenever a socket event changes shape; stale tabs are told to reload.
 - **Persistent data lives in `DATA_DIR`** (default `~/.local/share/daerosquiz`), never in the repo — the webhook deploys with `git reset --hard`.
-- **Restart safety.** `/health` reports `liveGames`; `deploy/redeploy.sh` waits on it. Keep that field accurate.
+- **Restart safety.** Every deploy restarts the process. `GameManager` checkpoints each game (immediately on a phase change, within 2 s otherwise, and on SIGINT/SIGTERM); at boot recent games are restored with players offline, a running question paused at the time it was saved, and `restored: true` until the host resumes. Any new `LiveGame` field must survive `toSnapshot`/`fromSnapshot` (bump `SNAPSHOT_VERSION` if the shape changes). `/health` reports `liveGames`; `deploy/redeploy.sh` still waits on it. Keep that field accurate.
 - **Shared header UX.** The top bar (`Shell` in `client/src/App.tsx`) is a flow flex row — 🏠 home link (`href="/"`) + title on the left, language switch on the right. Don't absolutely-position controls.
 - **Auth.** Session cookie `dq_sid` is `HttpOnly; SameSite=Lax; Path=/daerosquiz` (+ `Secure` behind Caddy via `trust proxy`). Only a SHA-256 of the token is stored. Every mutating API call must send `X-DQ: 1` (the client `api()` helper does). New hosts start `pending` until an admin approves; admins are created only with the CLI. Never return a `User` from the API — use `toPublic()`.
 - **Adding a question type:** a module in `shared/questionTypes/` (copy `single.ts`), register it in `shared/questionTypes/index.ts`, add its editor to `TYPE_EDITORS` in `client/src/questionTypes/editors.tsx` and its conversion in `convertQuestion`, plus `type_<id>` strings. Nothing else should switch on `type`. If an existing type's shape changes, bump its `schemaVersion` and upgrade old rows in `server/src/db/quizzes.ts#loadQuestion`.

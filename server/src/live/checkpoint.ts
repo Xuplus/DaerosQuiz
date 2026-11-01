@@ -1,0 +1,61 @@
+// Restart safety. GameManager writes a snapshot of every game to
+// live_checkpoints on each phase change (and shortly after other changes), and
+// on shutdown. On boot, recent games come back with every player offline;
+// players rejoin with their clientId, keeping name and score.
+import { quizDocSchema } from '../../../shared/schemas/quiz';
+import type { DB } from '../db';
+import type { LiveAnswer, LiveGame, LivePlayer } from './engine';
+
+/** Bump when the snapshot shape changes; older snapshots are then dropped, not misread. */
+const SNAPSHOT_VERSION = 1;
+
+type PlayerSnap = Omit<LivePlayer, 'answers' | 'connected' | 'socketId'> & { answers: [number, LiveAnswer][] };
+type GameSnap = Omit<LiveGame, 'players' | 'banned' | 'prevRanks'> & {
+  v: number;
+  players: PlayerSnap[];
+  banned: string[];
+  prevRanks: [string, number][];
+};
+
+export function toSnapshot(g: LiveGame): string {
+  const snap: GameSnap = {
+    ...g,
+    v: SNAPSHOT_VERSION,
+    players: [...g.players.values()].map(({ answers, connected: _c, socketId: _s, ...p }) => ({ ...p, answers: [...answers] })),
+    banned: [...g.banned],
+    prevRanks: [...g.prevRanks],
+  };
+  return JSON.stringify(snap);
+}
+
+/** Rebuild a game; every player starts offline. Null if the snapshot is from another version or unreadable. */
+export function fromSnapshot(json: string): LiveGame | null {
+  let s: GameSnap;
+  try {
+    s = JSON.parse(json) as GameSnap;
+  } catch {
+    return null;
+  }
+  if (s?.v !== SNAPSHOT_VERSION || !quizDocSchema.safeParse(s.doc).success) return null;
+  const { v: _v, players, banned, prevRanks, ...rest } = s;
+  return {
+    ...rest,
+    players: new Map(players.map((p) => [p.id, { ...p, connected: false, socketId: null, answers: new Map(p.answers) }])),
+    banned: new Set(banned),
+    prevRanks: new Map(prevRanks),
+  };
+}
+
+export function checkpointsRepo(db: DB) {
+  const upsert = db.prepare(
+    `INSERT INTO live_checkpoints (pin, snapshot_json, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(pin) DO UPDATE SET snapshot_json = excluded.snapshot_json, updated_at = excluded.updated_at`,
+  );
+  const del = db.prepare('DELETE FROM live_checkpoints WHERE pin = ?');
+  const all = db.prepare('SELECT pin, snapshot_json, updated_at FROM live_checkpoints');
+  return {
+    save: (g: LiveGame, now: number) => upsert.run(g.pin, toSnapshot(g), now),
+    delete: (pin: string) => del.run(pin),
+    all: () => all.all() as { pin: string; snapshot_json: string; updated_at: number }[],
+  };
+}

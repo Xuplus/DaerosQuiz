@@ -5,7 +5,7 @@ import type { QuizzesRepo } from '../db/quizzes';
 import type { User, UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
-import { end, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
+import { MAX_PLAYERS, end, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -28,7 +28,10 @@ export function registerLiveSockets(
   deps: { users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo },
 ): { sweep: () => void } {
   const { users, sessions, quizzes } = deps;
-  const joinsByIp = new RateLimiter(30, 60_000);
+  // A whole venue often shares one public IP (Wi-Fi NAT), so joins are capped
+  // loosely (games have MAX_PLAYERS anyway) and wrong PINs — guessing — tightly.
+  const joinsByIp = new RateLimiter(MAX_PLAYERS + 50, 60_000);
+  const wrongPinsByIp = new RateLimiter(20, 60_000);
 
   // Hosts are identified by the same session cookie as the REST API. The
   // client reconnects its socket after logging in/out so this stays current.
@@ -146,9 +149,13 @@ export function registerLiveSockets(
       if (typeof pin !== 'string' || !isPin(pin) || typeof name !== 'string' || typeof clientId !== 'string' || !isClientId(clientId)) {
         return cb({ ok: false, error: 'bad_request' });
       }
-      if (!joinsByIp.take(clientIp(socket))) return cb({ ok: false, error: 'rate_limited' });
+      const ip = clientIp(socket);
+      if (wrongPinsByIp.isLimited(ip) || !joinsByIp.take(ip)) return cb({ ok: false, error: 'rate_limited' });
       const g = manager.get(pin);
-      if (!g) return cb({ ok: false, error: 'game_not_found' });
+      if (!g) {
+        wrongPinsByIp.take(ip);
+        return cb({ ok: false, error: 'game_not_found' });
+      }
       const r = manager.mutate(g, (now) => join(g, { clientId, name, now }));
       if (!r.ok) return cb(r);
       bindPlayer(socket, g, r.player.id);
@@ -199,5 +206,10 @@ export function registerLiveSockets(
     });
   });
 
-  return { sweep: () => joinsByIp.sweep() };
+  return {
+    sweep: () => {
+      joinsByIp.sweep();
+      wrongPinsByIp.sweep();
+    },
+  };
 }

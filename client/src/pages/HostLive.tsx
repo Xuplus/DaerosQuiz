@@ -99,6 +99,8 @@ export function HostLive() {
         </div>
       </div>
 
+      {g.restored && <div className="banner info">⏸ {t('live_restored_host')}</div>}
+
       <div className="host-grid">
         <section className="card host-main">
           <HostStage g={g} />
@@ -180,8 +182,8 @@ function HostStage({ g }: { g: HostGameState }) {
     return (
       <div>
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
-        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} paused={g.paused} />}
-        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} paused={g.paused} />}
+        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
+        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
         <div className="row-between">
           <span className="hint">{g.phase !== 'intro' && t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</span>
           {!reveal && (

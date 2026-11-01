@@ -4,7 +4,7 @@
 // sending messages the new server no longer understands.
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export interface HelloRequest {
   protocol: number;
@@ -53,6 +53,10 @@ export interface PublicGameState {
   title: string;
   phase: GamePhase;
   paused: boolean;
+  /** When the pause began (server ms): countdowns show the time left as of then. */
+  pausedAt: number | null;
+  /** Paused because the server restarted; the host resumes once players are back. */
+  restored: boolean;
   locked: boolean;
   playerCount: number;
   answeredCount: number;
@@ -165,6 +169,8 @@ export interface ServerToClientEvents {
   'host:state': (s: HostGameState) => void;
   /** Server-initiated ping; the ack round trip measures latency for fair timing. */
   'srv:ping': (cb: () => void) => void;
+  /** The server is about to restart (a deploy): keep the page open, it reconnects by itself. */
+  'srv:restarting': () => void;
 }
 
 /** GET {BASE}/health — also polled by deploy/redeploy.sh to wait for idle. */

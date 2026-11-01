@@ -60,6 +60,8 @@ export interface LiveGame {
   phase: GamePhase;
   paused: boolean;
   pausedAt: number | null;
+  /** Paused because the server restarted mid-question (cleared on resume). */
+  restored: boolean;
   /** Time left on the deadline when paused. */
   remainingMs: number | null;
   locked: boolean;
@@ -96,6 +98,7 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
     phase: 'lobby',
     paused: false,
     pausedAt: null,
+    restored: false,
     remainingMs: null,
     locked: false,
     questionIndex: -1,
@@ -286,6 +289,7 @@ export function end(g: LiveGame, now: number): void {
   g.phase = 'ended';
   g.deadline = null;
   g.paused = false;
+  g.restored = false;
   g.endedAt ??= now;
 }
 
@@ -344,8 +348,28 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
   if (g.closesAt !== null) g.closesAt += delta;
   if (g.remainingMs !== null) g.deadline = now + g.remainingMs;
   g.paused = false;
+  g.restored = false;
   g.pausedAt = null;
   g.remainingMs = null;
+}
+
+/**
+ * A game back from a checkpoint (`savedAt`) after a restart. A running clock
+ * is frozen as of the snapshot, so nobody loses answer time to the downtime,
+ * and the host resumes once players have reconnected.
+ */
+export function restoreAfterRestart(g: LiveGame, savedAt: number): void {
+  if (g.phase === 'lobby' || isOver(g)) return;
+  if (g.paused) {
+    g.restored = true;
+    return;
+  }
+  if (g.deadline === null) return; // waiting for the host's Next anyway
+  g.paused = true;
+  g.restored = true;
+  g.pausedAt = savedAt;
+  g.remainingMs = Math.max(0, g.deadline - savedAt);
+  g.deadline = null;
 }
 
 // ------------------------------------------------------------------ answers

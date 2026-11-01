@@ -207,6 +207,8 @@ const en: Dict = {
   live_kicked: 'The host removed you from this game.',
   live_game_gone: 'This game has ended or no longer exists.',
   live_paused: 'Paused by the host',
+  live_restored: 'Back after a server update. The host will resume in a moment.',
+  live_restored_host: 'The server restarted and the game was paused. Players are reconnecting: press Resume when they’re back.',
   live_youre_in: "You're in, {name}!",
   live_wait_start: 'Waiting for the host to start…',
   live_players_joined: 'players joined',
@@ -307,6 +309,7 @@ const en: Dict = {
   conn_ok: 'Connected',
   conn_offline: 'Offline — retrying…',
   conn_reload: 'A new version is available. Please reload the page.',
+  conn_restarting: 'The server is updating. Hang on: this page reconnects by itself.',
   reload: 'Reload',
 };
 
@@ -505,6 +508,8 @@ const es: Dict = {
   live_kicked: 'El presentador te ha sacado de la partida.',
   live_game_gone: 'Esta partida ha terminado o ya no existe.',
   live_paused: 'Pausado por el presentador',
+  live_restored: 'De vuelta tras una actualización del servidor. El presentador reanudará en un momento.',
+  live_restored_host: 'El servidor se ha reiniciado y la partida está en pausa. Los jugadores se están reconectando: pulsa Reanudar cuando hayan vuelto.',
   live_youre_in: '¡Ya estás dentro, {name}!',
   live_wait_start: 'Esperando a que empiece el presentador…',
   live_players_joined: 'jugadores conectados',
@@ -602,6 +607,7 @@ const es: Dict = {
   conn_ok: 'Conectado',
   conn_offline: 'Sin conexión — reintentando…',
   conn_reload: 'Hay una versión nueva. Recarga la página.',
+  conn_restarting: 'El servidor se está actualizando. Espera: esta página se reconecta sola.',
   reload: 'Recargar',
 };
 

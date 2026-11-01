@@ -4,7 +4,8 @@ import type { ClientToServerEvents, ServerToClientEvents } from '../../../shared
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
 import { saveResults } from '../db/results';
-import { createGame, end, isOver, onDeadline, rankings, type LiveGame, type LivePlayer } from './engine';
+import { checkpointsRepo, fromSnapshot } from './checkpoint';
+import { createGame, end, isOver, onDeadline, rankings, restoreAfterRestart, type LiveGame, type LivePlayer } from './engine';
 import { hostView, publicView, selfView } from './views';
 
 export interface SocketData {
@@ -29,27 +30,55 @@ const RTT_SAMPLES = 5;
 const LIVE_IDLE_MS = 15 * 60_000;
 const ENDED_TTL_MS = 15 * 60_000;
 const ABANDONED_MS = 2 * 60 * 60_000;
+/** Changes that don't move the game on (joins, answers) are checkpointed at most this often. */
+const CHECKPOINT_MS = 2000;
 
 /** What, if changed by a mutation, means everyone must hear about it right away. */
 const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.paused}`;
 
 /**
  * Owns the in-memory games: PINs, timers, broadcasting and persistence. All
- * rule changes go through `mutate`, which decides how urgently to broadcast.
+ * rule changes go through `mutate`, which decides how urgently to broadcast
+ * and checkpoint.
  */
 export class GameManager {
   private games = new Map<string, LiveGame>();
   private timers = new Map<string, { deadline: number; handle: NodeJS.Timeout }>();
   private pending = new Map<string, NodeJS.Timeout>();
+  private saves = new Map<string, NodeJS.Timeout>();
   private intervals: NodeJS.Timeout[] = [];
+  private checkpoints: ReturnType<typeof checkpointsRepo>;
 
   constructor(
     private io: IO,
     private db: DB,
     private now: () => number = Date.now,
   ) {
+    this.checkpoints = checkpointsRepo(db);
     this.intervals.push(setInterval(() => this.pingAll(), PING_EVERY_MS).unref());
     this.intervals.push(setInterval(() => this.sweep(), 60_000).unref());
+  }
+
+  /**
+   * Bring back the games checkpointed before a restart (call once, before
+   * listening). Players and hosts reattach as their sockets reconnect.
+   */
+  restore(): number {
+    const now = this.now();
+    let n = 0;
+    for (const row of this.checkpoints.all()) {
+      const g = fromSnapshot(row.snapshot_json);
+      if (!g || this.games.has(g.pin) || now - g.lastActivity > ABANDONED_MS) {
+        if (!g) console.error(`dropping unreadable checkpoint for game ${row.pin}`);
+        this.deleteCheckpoint(row.pin);
+        continue;
+      }
+      restoreAfterRestart(g, row.updated_at);
+      this.games.set(g.pin, g);
+      this.reconcileTimer(g);
+      n++;
+    }
+    return n;
   }
 
   get(pin: string): LiveGame | undefined {
@@ -97,9 +126,32 @@ export class GameManager {
       }
     }
     this.reconcileTimer(g);
-    if (urgent) this.flush(g, true);
-    else if (!this.pending.has(g.pin)) {
-      this.pending.set(g.pin, setTimeout(() => this.flush(g, false), FLUSH_MS));
+    if (urgent) {
+      this.checkpoint(g);
+      this.flush(g, true);
+    } else {
+      if (!this.pending.has(g.pin)) this.pending.set(g.pin, setTimeout(() => this.flush(g, false), FLUSH_MS));
+      if (!this.saves.has(g.pin)) this.saves.set(g.pin, setTimeout(() => this.checkpoint(g), CHECKPOINT_MS));
+    }
+  }
+
+  /** Write the game's snapshot now (one small upsert). */
+  private checkpoint(g: LiveGame): void {
+    clearTimeout(this.saves.get(g.pin));
+    this.saves.delete(g.pin);
+    if (this.games.get(g.pin) !== g) return;
+    try {
+      this.checkpoints.save(g, this.now());
+    } catch (e) {
+      console.error(`checkpoint of ${g.pin} failed:`, e);
+    }
+  }
+
+  private deleteCheckpoint(pin: string): void {
+    try {
+      this.checkpoints.delete(pin);
+    } catch (e) {
+      console.error(`deleting checkpoint of ${pin} failed:`, e);
     }
   }
 
@@ -151,11 +203,9 @@ export class GameManager {
   }
 
   remove(g: LiveGame): void {
-    clearTimeout(this.timers.get(g.pin)?.handle);
-    clearTimeout(this.pending.get(g.pin));
-    this.timers.delete(g.pin);
-    this.pending.delete(g.pin);
+    this.clearTimers(g.pin);
     this.games.delete(g.pin);
+    this.deleteCheckpoint(g.pin);
     this.io.in(playersRoom(g.pin)).socketsLeave(playersRoom(g.pin));
     this.io.in(hostsRoom(g.pin)).socketsLeave(hostsRoom(g.pin));
   }
@@ -173,8 +223,22 @@ export class GameManager {
     }
   }
 
+  private clearTimers(pin: string): void {
+    clearTimeout(this.timers.get(pin)?.handle);
+    clearTimeout(this.pending.get(pin));
+    clearTimeout(this.saves.get(pin));
+    this.timers.delete(pin);
+    this.pending.delete(pin);
+    this.saves.delete(pin);
+  }
+
+  /** Stop all timers and checkpoint every game, so the next process can restore them. */
   shutdown(): void {
     for (const i of this.intervals) clearInterval(i);
-    for (const g of [...this.games.values()]) this.remove(g);
+    for (const g of this.games.values()) {
+      this.clearTimers(g.pin);
+      this.checkpoint(g);
+    }
+    this.games.clear();
   }
 }

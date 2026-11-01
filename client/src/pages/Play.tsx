@@ -77,7 +77,7 @@ export function Play() {
           {t('leave')}
         </button>
       </div>
-      {game.paused && <div className="banner info center">⏸ {t('live_paused')}</div>}
+      {game.paused && <div className="banner info center">⏸ {t(game.restored ? 'live_restored' : 'live_paused')}</div>}
       <PlayerPhase game={game} me={me} />
     </div>
   );
@@ -103,7 +103,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         <section className="card center">
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />}
           <p className="muted">{t('live_get_ready')}</p>
-          {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} paused={game.paused} />}
+          {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
         </section>
       );
 
@@ -180,7 +180,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   return (
     <section className="card answer-screen">
       <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />
-      {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} paused={game.paused} />}
+      {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
       {multi && <p className="hint center">{t('multi_hint')}</p>}
       <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
         {choices.map((c) => (

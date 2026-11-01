@@ -34,8 +34,16 @@ export interface App {
   httpServer: HttpServer;
   io: IO;
   games: GameManager;
+  /** Games brought back from checkpoints at boot. */
+  restored: number;
   /** Periodic housekeeping (expired sessions, rate-limit windows). index.ts runs it hourly. */
   sweep: () => void;
+  /**
+   * Graceful stop: checkpoint every game, tell everyone to hang on, close.
+   * Closing the engine (rather than disconnecting each socket) leaves clients
+   * reconnecting by themselves, so the next process picks them back up.
+   */
+  close: (done?: () => void) => void;
 }
 
 /** Build the HTTP + Socket.IO server without listening (index.ts listens; tests use a random port). */
@@ -58,6 +66,7 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
     maxHttpBufferSize: 64 * 1024,
   });
   const games = new GameManager(io, db);
+  const restored = games.restore();
 
   // Built client (after `npm run build` in /client), under the base path.
   app.use(BASE || '/', express.static(clientDist));
@@ -98,5 +107,10 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
     api.sweep();
     live.sweep();
   };
-  return { httpServer, io, games, sweep };
+  const close = (done?: () => void) => {
+    games.shutdown();
+    io.emit('srv:restarting');
+    io.close(() => done?.());
+  };
+  return { httpServer, io, games, restored, sweep, close };
 }

@@ -4,14 +4,15 @@ A realtime quiz game for [elnuevos.es](https://elnuevos.es/daerosquiz). Hosts
 build quizzes (true/false, single and multi-select, with images); players join
 from their phones with a PIN and race the clock for points.
 
-Status: **phase 4** — host accounts with admin approval, admin user
+Status: **phase 5** — host accounts with admin approval, admin user
 management, and the quiz editor: true/false, single and multiple choice,
 images on questions and answers, autosave, a shared library, JSON
 import/export — and live games: PIN join from any phone, server-timed
 questions with speed scoring and streaks, per-player answer shuffle,
 reveal with answer distribution, leaderboard and podium, host controls
 (pause, lock, kick, end), reconnect-safe — and a big-screen presenter
-view with a join QR code, sounds, lobby music and animations. See
+view with a join QR code, sounds, lobby music and animations — and
+restart-safe: a deploy or crash mid-game pauses it and picks it back up. See
 [`PLAN.md`](./PLAN.md) for the design and roadmap, and
 [`CLAUDE.md`](./CLAUDE.md) for conventions.
 
@@ -32,7 +33,8 @@ under **Admin**.
 npm run backup   # → ~/.local/share/daerosquiz/backups, keeps the newest 14
 ```
 
-Schedule it nightly with `crontab -e` (as the deploy user):
+`deploy/redeploy.sh` schedules it nightly in the deploy user's crontab (once,
+if no `daerosquiz-backup` line is there yet):
 
 ```
 15 4 * * * cd $HOME/DaerosQuiz && npm run -s backup >> $HOME/.local/state/daerosquiz-backup.log 2>&1
@@ -62,4 +64,18 @@ cd ~/DaerosQuiz && bash deploy/setup.sh
 Then add the route from [`deploy/Caddyfile`](./deploy/Caddyfile) to the
 domain Caddyfile (ElNuevos repo) and register the repo in the ElNuevos webhook
 `deploy.config.json`. After that, pushes to `main` redeploy automatically via
-`deploy/redeploy.sh`, which waits while live games are running.
+`deploy/redeploy.sh`, which waits (up to 10 min) while live games are running.
+If a restart happens mid-game anyway, the game is restored from its checkpoint,
+paused; players' pages reconnect by themselves and the host presses Resume.
+
+## Load test
+
+Against a local server, with an active host account:
+
+```bash
+LOADTEST_EMAIL=host@example.com LOADTEST_PASSWORD=… npm run loadtest -- --url http://localhost:3002 --bots 200
+```
+
+It creates a quiz, has 200 bots join (one IP, like a venue's Wi-Fi) and answer
+every question, prints the answer-ack latency and deletes the quiz. Joins are
+rate-limited per IP, so leave a minute between runs.

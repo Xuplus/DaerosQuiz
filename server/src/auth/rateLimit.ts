@@ -22,6 +22,12 @@ export class RateLimiter {
     return h.count <= this.limit;
   }
 
+  /** Is the key over its limit right now (without counting a hit)? */
+  isLimited(key: string): boolean {
+    const h = this.hits.get(key);
+    return !!h && h.resetAt > Date.now() && h.count >= this.limit;
+  }
+
   reset(key: string): void {
     this.hits.delete(key);
   }

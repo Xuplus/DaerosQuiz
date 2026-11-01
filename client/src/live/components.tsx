@@ -85,14 +85,16 @@ export function ChoiceTile({
 }
 
 /** Seconds left until a server-time deadline, with a shrinking bar. */
-export function Countdown({ endsAt, totalMs, paused }: { endsAt: number; totalMs: number; paused?: boolean }) {
+/** While paused (`pausedAt` set) it shows the time that was left when the pause began. */
+export function Countdown({ endsAt, totalMs, pausedAt }: { endsAt: number; totalMs: number; pausedAt?: number | null }) {
   const [now, setNow] = useState(serverNow());
+  const paused = pausedAt != null;
   useEffect(() => {
     if (paused) return;
     const h = setInterval(() => setNow(serverNow()), 100);
     return () => clearInterval(h);
   }, [paused]);
-  const left = Math.max(0, endsAt - now);
+  const left = Math.max(0, endsAt - (pausedAt ?? now));
   const pct = totalMs > 0 ? (left / totalMs) * 100 : 0;
   return (
     // Turn red for the last 5 s (or last third of a short timer, e.g. the reading intro).

@@ -19,6 +19,8 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     title: g.title,
     phase: g.phase,
     paused: g.paused,
+    pausedAt: g.paused ? g.pausedAt : null,
+    restored: g.restored,
     locked: g.locked,
     playerCount: g.players.size,
     answeredCount: g.phase === 'open' || g.phase === 'reveal' ? answeredCount(g) : 0,

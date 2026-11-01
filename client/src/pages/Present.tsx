@@ -110,6 +110,7 @@ export function Present() {
       {g.paused && (
         <div className="present-paused" role="status">
           ⏸ {t('live_paused')}
+          {g.restored && <p className="hint">{t('live_restored_host')}</p>}
         </div>
       )}
     </div>
@@ -157,8 +158,8 @@ function Stage({ g }: { g: HostGameState }) {
     return (
       <div className="present-question">
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
-        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} paused={g.paused} />}
-        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} paused={g.paused} />}
+        {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
+        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
         {g.phase !== 'intro' && (
           <>
             <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''} ${choices.length > 4 ? 'many' : ''}`}>

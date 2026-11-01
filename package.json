@@ -16,6 +16,7 @@
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
     "test": "npm run test --workspace server",
     "create-admin": "npm run create-admin --workspace server --",
-    "backup": "npm run backup --workspace server"
+    "backup": "npm run backup --workspace server",
+    "loadtest": "npm run loadtest --workspace server --"
   }
 }

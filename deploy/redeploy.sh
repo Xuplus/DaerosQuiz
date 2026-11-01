@@ -55,4 +55,12 @@ else
 fi
 pm2 save || true
 
+# Nightly DB backup (npm run backup keeps the newest 14). Added once to the
+# deploy user's crontab if no backup line for this app is there yet.
+if command -v crontab >/dev/null 2>&1 && ! crontab -l 2>/dev/null | grep -q 'daerosquiz-backup'; then
+  echo "==> Scheduling the nightly backup (crontab, 04:15)"
+  mkdir -p "$HOME/.local/state"
+  (crontab -l 2>/dev/null || true; echo "15 4 * * * cd $PWD && npm run -s backup >> $HOME/.local/state/daerosquiz-backup.log 2>&1") | crontab - || true
+fi
+
 echo "==> Done. Live at https://elnuevos.es${BASE_PATH:-/}"

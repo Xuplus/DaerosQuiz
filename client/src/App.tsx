@@ -15,7 +15,11 @@ import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { socket } from './socket';
 
-type Conn = 'connecting' | 'ok' | 'offline' | 'stale';
+type Conn = 'connecting' | 'ok' | 'offline' | 'restarting' | 'stale';
+
+/** Live-game pages hold no unsaved work, so a new version can just reload them. */
+const AUTO_RELOAD = /^\/(play|host\/live\/|host\/present\/)/;
+const RELOAD_KEY = 'daerosquiz.autoReloadAt';
 
 // Client routes live under the game's base path, e.g. /daerosquiz/login.
 const BASENAME = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
@@ -70,25 +74,49 @@ function RequireUser({ children, admin }: { children: ReactNode; admin?: boolean
   return <>{children}</>;
 }
 
-/** Track the socket and handshake the protocol version on every (re)connect. */
+/**
+ * Track the socket and handshake the protocol version on every (re)connect.
+ * A deploy restarts the server: it says so first ('restarting'), and if the
+ * new version speaks another protocol, live-game pages reload themselves.
+ */
 function useConnection(): Conn {
   const [conn, setConn] = useState<Conn>(socket.connected ? 'ok' : 'connecting');
   useEffect(() => {
     const onConnect = () => {
-      socket.emit('hello', { protocol: PROTOCOL_VERSION }, (res) => setConn(res.ok ? 'ok' : 'stale'));
+      socket.emit('hello', { protocol: PROTOCOL_VERSION }, (res) => {
+        if (res.ok) return setConn('ok');
+        setConn('stale');
+        const route = BASENAME === '/' ? location.pathname : location.pathname.slice(BASENAME.length);
+        if (AUTO_RELOAD.test(route) && reloadAllowed()) location.reload();
+      });
     };
-    const onDisconnect = () => setConn((c) => (c === 'stale' ? c : 'offline'));
+    const onDisconnect = () => setConn((c) => (c === 'stale' || c === 'restarting' ? c : 'offline'));
+    const onRestarting = () => setConn('restarting');
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onDisconnect);
+    socket.on('srv:restarting', onRestarting);
     if (socket.connected) onConnect();
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onDisconnect);
+      socket.off('srv:restarting', onRestarting);
     };
   }, []);
   return conn;
+}
+
+/** At most one automatic reload a minute, in case the new page still doesn't match. */
+function reloadAllowed(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Shared header UX across elnuevos.es games: a flow flex row with the home link
@@ -102,14 +130,17 @@ function Shell({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
   // Authoring pages use the full width; player-facing pages stay phone-sized.
   const wide = /^\/(host|edit|admin)/.test(path);
-  const staleBanner = conn === 'stale' && (
-    <div className="banner error">
-      {t('conn_reload')}{' '}
-      <button className="link" onClick={() => location.reload()}>
-        {t('reload')}
-      </button>
-    </div>
-  );
+  const staleBanner =
+    conn === 'stale' ? (
+      <div className="banner error">
+        {t('conn_reload')}{' '}
+        <button className="link" onClick={() => location.reload()}>
+          {t('reload')}
+        </button>
+      </div>
+    ) : (
+      conn === 'restarting' && <div className="banner info center">⏳ {t('conn_restarting')}</div>
+    );
   // The presenter view is the whole screen: no header or footer.
   if (path.startsWith('/host/present/')) {
     return (
@@ -157,7 +188,7 @@ function Shell({ children }: { children: ReactNode }) {
       {children}
 
       <footer className={`conn conn-${conn}`}>
-        <span className="dot" /> {t(conn === 'ok' ? 'conn_ok' : conn === 'offline' ? 'conn_offline' : 'conn_connecting')}
+        <span className="dot" /> {t(conn === 'ok' ? 'conn_ok' : conn === 'offline' || conn === 'restarting' ? 'conn_offline' : 'conn_connecting')}
       </footer>
     </div>
   );
