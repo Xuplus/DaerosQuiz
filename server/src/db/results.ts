@@ -1,6 +1,6 @@
 import type { GameReport, GameSummary, PlayerReport, QuestionReport } from '../../../shared/api';
 import type { GameAward } from '../../../shared/awards';
-import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
+import { answerKeysOf, isWager, toPublicQuestion } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { rankings, type LiveGame } from '../live/engine';
 import type { DB } from './index';
@@ -33,10 +33,17 @@ export function saveResults(db: DB, g: LiveGame): number {
       `INSERT INTO game_answers (game_id, question_index, player_key, answer_json, fraction, points, response_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
+    const wager = db.prepare(
+      'INSERT INTO game_wagers (game_id, question_index, player_key, share, amount, delta) VALUES (?, ?, ?, ?, ?, ?)',
+    );
     rankings(g).forEach((p, i) => {
       player.run(gameId, p.id, p.name, p.score, i + 1, p.correctCount);
       for (const [qi, a] of p.answers) {
         if (qi < played) answer.run(gameId, qi, p.id, JSON.stringify(a.keys), a.fraction, a.points, a.responseMs);
+      }
+      // Only settled bets above 0 (a bet on a question that was never revealed changed nothing).
+      for (const [qi, b] of p.bets) {
+        if (qi < played && b.amount > 0 && b.delta !== null) wager.run(gameId, qi, p.id, b.share, b.amount, b.delta);
       }
     });
     return gameId;
@@ -120,7 +127,20 @@ export function resultsRepo(db: DB) {
       const players = db
         .prepare('SELECT player_key, name, final_score, final_rank, correct_count FROM game_players WHERE game_id = ? ORDER BY final_rank')
         .all(id) as { player_key: string; name: string; final_score: number; final_rank: number; correct_count: number }[];
+      const wagers = db.prepare('SELECT question_index, player_key, share, delta FROM game_wagers WHERE game_id = ?').all(id) as {
+        question_index: number;
+        player_key: string;
+        share: number;
+        delta: number;
+      }[];
+      const sum = (xs: { delta: number }[]) => xs.reduce((n, w) => n + w.delta, 0);
 
+      const wagerSummary = (ws: typeof wagers) => ({
+        bets: ws.length,
+        allIn: ws.filter((w) => w.share === 100).length,
+        won: ws.filter((w) => w.delta > 0).length,
+        net: sum(ws),
+      });
       const questions = doc.questions.map((q, index): QuestionReport => {
         const mine = answers.filter((a) => a.question_index === index);
         const picks = new Map<string, number>();
@@ -144,11 +164,13 @@ export function resultsRepo(db: DB) {
           partial: mine.filter((a) => a.fraction > 0 && a.fraction < 1).length,
           avgResponseMs: avg(mine.map((a) => a.response_ms)),
           avgPoints: avg(mine.map((a) => a.points)),
+          wager: isWager(q) ? wagerSummary(wagers.filter((w) => w.question_index === index)) : null,
         };
       });
 
       const playerReports = players.map((p): PlayerReport => {
         const mine = answers.filter((a) => a.player_key === p.player_key);
+        const bets = wagers.filter((w) => w.player_key === p.player_key);
         return {
           rank: p.final_rank,
           name: p.name,
@@ -156,6 +178,7 @@ export function resultsRepo(db: DB) {
           correctCount: p.correct_count,
           answered: mine.length,
           avgResponseMs: avg(mine.map((a) => a.response_ms)),
+          wagerNet: bets.length ? sum(bets) : null,
         };
       });
       const names = new Map(players.map((p) => [p.player_key, p.name]));

@@ -413,7 +413,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 7 🟡 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo; launch mitigations: player-name blocklist, host rename, privacy page + notes, account self-delete, player names forgotten after N days (setting) | Built and tested (`launch.test.ts`, checked in the browser); still to do: a real event with 50 players |
 | 8 ✅ | **Flames, comeback, reactions** — streak flames, comeback bonus (setting), emoji reactions on phones + presenter (§14) | Reactions batched at 2 Hz; comeback set frozen at question start; `fun.test.ts`, checked in the browser with 6 bots + a phone |
 | 9 ✅ | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them; `awards.test.ts`, checked in the browser with 5 bots + a phone |
-| 10 | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports |
+| 10 ✅ | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports; `wager.test.ts`, checked in the browser with 5 bots + a phone |
 | 11 | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (tests); new types playable on phones |
 | 12 | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter |
 | 13+ | Other ideas from §13 | — |
@@ -616,7 +616,9 @@ events only: each phase changes the protocol.
 
 **Network.** One ack per bet. The bets stay private until reveal. The presenter shows only "N players went all in".
 
-**Protocol + checkpoint.** A new phase plus a per-player `bet` field, so `PROTOCOL_VERSION` and `SNAPSHOT_VERSION` both bump.
+**Protocol + checkpoint.** A new phase plus per-player bets, so `PROTOCOL_VERSION` bumps (to 8). `SNAPSHOT_VERSION` stays at 1: like phases 8–9, the new fields get defaults in `fromSnapshot`, so a game saved before the deploy still comes back.
+
+**As built.** Bets are stored per question (`LivePlayer.bets`) and settled at reveal; reports read them from a `game_wagers` table. `host:next` now carries the phase and question the host's screen showed, and a stale press is ignored: otherwise "Close the bets" pressed just as the last bet arrived would close the freshly opened question. Two awards use bets: High roller (biggest bet won) and All in (most all-in bets).
 
 ### Phases 11–12 — New question types
 

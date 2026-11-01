@@ -173,7 +173,7 @@ export function Leaderboard({ entries, highlight, animate }: { entries: Leaderbo
           <span className="lb-name">{e.name}</span>
           <Flame streak={e.streak} />
           {animate && <Movement e={e} />}
-          {animate && e.gained > 0 && <span className="lb-gain">+{e.gained}</span>}
+          {animate && e.gained !== 0 && <span className={`lb-gain ${e.gained < 0 ? 'loss' : ''}`}>{e.gained > 0 ? `+${e.gained}` : `−${-e.gained}`}</span>}
           <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>
         </li>
       ))}

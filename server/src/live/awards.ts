@@ -196,6 +196,8 @@ const RULES: Record<string, Rule> = {
     value: (s, c) => (s.answered >= half(c) && s.correct > 0 && !isFlawless(c, s) ? Math.round((100 * s.correct) / s.present.length) : null),
   },
   flawless: { value: (s, c) => (isFlawless(c, s) ? s.correct : null) },
+  high_roller: { value: (s) => atLeast(Math.max(0, ...[...s.p.bets.values()].map((b) => b.delta ?? 0)), 1) },
+  all_in: { value: (s) => atLeast(count([...s.p.bets.values()], (b) => b.share === 100 && b.amount > 0 && b.delta !== null), 1) },
   ghost: { value: (s) => atLeast(s.p.idle, 2) },
   wooden_spoon: { players: 3, low: true, value: (s, c) => (s.rank === c.stats.length ? s.p.score : null) },
 };

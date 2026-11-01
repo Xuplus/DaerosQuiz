@@ -7,7 +7,7 @@ import type { SettingsRepo } from '../db/settings';
 import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
-import { MAX_PLAYERS, findByClientId, join, next, removePlayer, renamePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
+import { MAX_PLAYERS, findByClientId, join, next, removePlayer, renamePlayer, setConnected, setPaused, start, submitAnswer, submitBet, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -113,7 +113,12 @@ export function registerLiveSockets(
     });
 
     socket.on('host:start', (cb) => withHostGame((g) => cb?.(manager.mutate(g, (now) => start(g, now))), cb));
-    socket.on('host:next', (cb) => withHostGame((g) => cb?.(manager.mutate(g, (now) => next(g, now))), cb));
+    socket.on('host:next', (req, cb) =>
+      withHostGame((g) => {
+        if (req?.phase !== undefined && (req.phase !== g.phase || req.questionIndex !== g.questionIndex)) return cb?.({ ok: false, error: 'wrong_phase' });
+        cb?.(manager.mutate(g, (now) => next(g, now)));
+      }, cb),
+    );
     socket.on('host:pause', (req) => withHostGame((g) => manager.mutate(g, (now) => setPaused(g, !!req?.paused, now))));
     socket.on('host:lock', (req) =>
       withHostGame((g) =>
@@ -212,6 +217,18 @@ export function registerLiveSockets(
       if (typeof req?.questionIndex !== 'number') return cb({ ok: false, error: 'bad_request' });
       const playerId = socket.data.playerId!;
       const r = manager.mutate(g, (now) => submitAnswer(g, playerId, req.questionIndex, req.answer, now));
+      cb(r);
+      const p = g.players.get(playerId);
+      if (r.ok && p) manager.sendSelf(g, p);
+    });
+
+    socket.on('player:bet', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const g = playerGame();
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      if (typeof req?.questionIndex !== 'number') return cb({ ok: false, error: 'bad_request' });
+      const playerId = socket.data.playerId!;
+      const r = manager.mutate(g, (now) => submitBet(g, playerId, req.questionIndex, req.share, now));
       cb(r);
       const p = g.players.get(playerId);
       if (r.ok && p) manager.sendSelf(g, p);

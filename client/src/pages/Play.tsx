@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { ChoiceTile, CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
+import { WagerBadge, WagerScreen } from '../live/Wager';
 import { useWakeLock } from '../live/useWakeLock';
 import { clientId, savedPin, setSavedPin, socket, syncClock } from '../socket';
 
@@ -102,11 +103,15 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         </section>
       );
 
+    case 'wager':
+      return game.wager ? <WagerScreen game={game} me={me} /> : null;
+
     case 'intro':
       return (
         <section className="card center">
           {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />}
           <p className="muted">{t('live_get_ready')}</p>
+          {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
           {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
         </section>
@@ -196,6 +201,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
             <ChoiceTile key={c.key} choice={c} selected />
           ))}
         </div>
+        {game.wager && <WagerBadge w={game.wager} me={me} />}
         <p className="muted">{t('live_answered_count', { n: game.answeredCount, total: game.playerCount })}</p>
       </section>
     );
@@ -207,6 +213,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />
       {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
+      {game.wager && <WagerBadge w={game.wager} me={me} />}
       {multi && <p className="hint center">{t('multi_hint')}</p>}
       <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
         {choices.map((c) => (
@@ -249,6 +256,11 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       )}
       {r && r.streak > 1 && <p className="streak">{r.streak >= STREAK_FLAME ? <Flame streak={r.streak} text={t('live_streak', { n: r.streak })} /> : t('live_streak', { n: r.streak })}</p>}
       {r && r.comebackBonus > 0 && <p className="comeback">💪 {t('live_comeback_won', { n: r.comebackBonus })}</p>}
+      {r?.wager && (
+        <p className={`wager-result ${r.wager.delta > 0 ? 'won' : 'lost'}`}>
+          🎲 {r.wager.delta > 0 ? t('wager_won', { n: r.wager.delta }) : t('wager_lost', { n: -r.wager.delta })}
+        </p>
+      )}
       <p className="hint">{t('live_correct_was')}</p>
       <div className="tiles small">
         {correct.map((c) => (

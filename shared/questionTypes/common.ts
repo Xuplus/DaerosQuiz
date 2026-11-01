@@ -16,6 +16,8 @@ export const TIME_LIMITS = [5, 10, 20, 30, 45, 60, 90, 120, 180, 240] as const;
 export const POINT_PRESETS = [0, 500, 1000, 2000] as const;
 export const MAX_OPTIONS = 6;
 export const MIN_OPTIONS = 2;
+/** Wager hint length (shown instead of the prompt while players bet). */
+export const WAGER_HINT_MAX = 60;
 
 /**
  * Fields every question has. The schema is the *draft* shape — what autosave
@@ -32,7 +34,14 @@ export const baseFields = {
   speedBonus: z.boolean(),
   /** Optional note shown at reveal. */
   explanation: z.string().max(300),
+  /** Wager question: players bet part of their score before it opens. Optional (older questions lack it). */
+  wager: z.boolean().optional(),
+  /** Shown while players bet, instead of the prompt (e.g. "History"). */
+  hint: z.string().max(WAGER_HINT_MAX).optional(),
 };
+
+/** A wager only makes sense when the question is worth points. */
+export const isWager = (q: { wager?: boolean; points: number }) => q.wager === true && q.points > 0;
 
 export const optionSchema = z.object({
   id: itemId,

@@ -461,7 +461,7 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 /* Emoji reactions (live/Reactions.tsx). Floats are removed after FLOAT_MS, so
    ending invisible is fine; with reduced motion they just appear and go. */
 .reaction-bar { position: sticky; bottom: 0; display: flex; justify-content: center; gap: 6px; padding: 10px 0; background: var(--bg); z-index: 5; }
-.reaction-bar button { font-size: 26px; padding: 6px 8px; background: var(--card); border-radius: 12px; line-height: 1; }
+.reaction-bar button { font-size: 26px; padding: 6px min(8px, 1.6vw); background: var(--card); border-radius: 12px; line-height: 1; }
 .reaction-bar button:disabled { opacity: 0.45; }
 .reaction-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 15; }
 .reaction-float { position: absolute; bottom: 12%; font-size: calc(30px * var(--s, 1)); animation: float-up 2.6s ease-out both; }
@@ -575,3 +575,20 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 /* Privacy page */
 .privacy h3 { margin: 8px 0 0; }
 .privacy ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+
+/* phase 10: wager questions */
+.wager-head h2 { font-size: 28px; margin: 4px 0; }
+.wager-hint { font-size: 22px; font-weight: 700; color: var(--accent); margin: 4px 0; }
+.wager-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.wager-buttons button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px; }
+.wager-share { font-size: 20px; font-weight: 700; }
+.wager-amount { font-size: 13px; opacity: 0.8; }
+.wager-badge { font-weight: 700; color: var(--accent); margin: 6px 0; }
+.wager-result { font-weight: 700; font-size: 18px; margin: 6px 0; animation: pop-in 0.4s 0.5s both; }
+.wager-result.won { color: var(--ok); }
+.wager-result.lost { color: var(--danger); }
+.lb-gain.loss { color: var(--danger); }
+.present-wager { text-align: center; }
+.present .wager-head h2 { font-size: 2.6em; }
+.present .wager-hint { font-size: 1.8em; }
+.present .wager-badge { font-size: 1.3em; }

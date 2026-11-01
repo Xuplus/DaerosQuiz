@@ -178,12 +178,12 @@ test('reports: a played game with stats, access control, CSV and deletion', asyn
   assert.ok((await ana.s.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'b' })).ok);
   assert.ok((await evil.s.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'a' })).ok);
   await g.until((s) => s.phase === 'reveal');
-  await g.s.timeout(2000).emitWithAck('host:next');
+  await g.s.timeout(2000).emitWithAck('host:next', {});
   await g.until((s) => s.phase === 'open' && s.questionIndex === 1);
   assert.ok((await ana.s.timeout(2000).emitWithAck('player:answer', { questionIndex: 1, answer: true })).ok);
-  await g.s.timeout(2000).emitWithAck('host:next'); // close early: only Ana answered
+  await g.s.timeout(2000).emitWithAck('host:next', {}); // close early: only Ana answered
   await g.until((s) => s.phase === 'reveal');
-  await g.s.timeout(2000).emitWithAck('host:next');
+  await g.s.timeout(2000).emitWithAck('host:next', {});
   await g.until((s) => s.phase === 'podium');
 
   const list = (await host.call('GET', '/games')).body.games;

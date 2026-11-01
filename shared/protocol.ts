@@ -5,7 +5,7 @@
 import type { ShownAward } from './awards';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export interface HelloRequest {
   protocol: number;
@@ -18,12 +18,13 @@ export type HelloResponse =
 // ---------------------------------------------------------------- live games
 
 /**
- * lobby → (intro → open → reveal → [leaderboard])×N → podium → [awards] → ended.
+ * lobby → ([wager] → intro → open → reveal → [leaderboard])×N → podium → [awards] → ended.
+ * wager = players bet part of their score (wager questions only; the prompt stays hidden);
  * intro = question shown, answers hidden (reading isn't timed); open = timer
  * running; reveal = correct answer + distribution; podium = final results;
  * awards = one end-of-game award at a time (skipped when nobody won one).
  */
-export type GamePhase = 'lobby' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended';
+export type GamePhase = 'lobby' | 'wager' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended';
 
 export interface LeaderboardEntry {
   playerId: string;
@@ -36,6 +37,24 @@ export interface LeaderboardEntry {
   gained: number;
   /** Consecutive correct answers (🔥 from STREAK_FLAME). */
   streak: number;
+}
+
+/** How long players have to place their bet on a wager question. */
+export const WAGER_MS = 10_000;
+
+/** The wager on the current question (wager questions only, until its reveal). */
+export interface WagerInfo {
+  points: number;
+  /** The author's hint (may be empty). */
+  hint: string;
+  /** When betting closes (wager phase only). */
+  endsAt: number | null;
+  /** Players who have chosen (0% included). Bets themselves stay private. */
+  decided: number;
+  /** Players who bet 100%. */
+  allIn: number;
+  /** Players who won their bet (reveal only). */
+  won: number | null;
 }
 
 /** Streaks this long or longer get a flame. */
@@ -79,6 +98,7 @@ export interface PublicGameState {
   leaderboard: LeaderboardEntry[] | null;
   /** Whether players may send emoji reactions right now (host setting + phase). */
   reactions: boolean;
+  wager: WagerInfo | null;
   /** Awards revealed so far (awards phase), all of them once ended; null before. */
   awards: ShownAward[] | null;
   /** The award on screen in the awards phase. */
@@ -96,6 +116,8 @@ export interface QuestionResult {
   streak: number;
   /** Part of `points` that came from the comeback bonus. */
   comebackBonus: number;
+  /** The bet on a wager question: `delta` is +amount (won) or what was lost; not part of `points`. */
+  wager: { amount: number; delta: number } | null;
 }
 
 /** One player's private view (sent only to that player's sockets). */
@@ -111,6 +133,8 @@ export interface PlayerSelf {
   myAnswer: string[] | null;
   /** Option ids in the order *this* player sees them (per-player shuffle). */
   optionOrder: string[] | null;
+  /** My bet on the current wager question (share in %, points staked). */
+  bet: { share: number; amount: number } | null;
   lastResult: QuestionResult | null;
   /** The player ranked just above me, for "x points behind Ana". */
   ahead: { name: string; gap: number } | null;
@@ -189,6 +213,8 @@ export interface ClientToServerEvents {
   'player:join': (req: { pin: string; name: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
+  /** Bet on a wager question; `share` is one of WAGER_SHARES. First bet is final. */
+  'player:bet': (req: { questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
   'player:leave': () => void;
   /** An emoji reaction (index into REACTIONS); fire-and-forget, rate-limited, batched. */
   'player:react': (req: { r: number }) => void;
@@ -197,8 +223,12 @@ export interface ClientToServerEvents {
   'host:open': (req: { quizId: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
   'host:attach': (req: { pin: string }, cb: (res: Ack) => void) => void;
   'host:start': (cb: (res: Ack) => void) => void;
-  /** Universal "advance": intro→open, open→reveal (close early), reveal→next, … podium→awards→ended. */
-  'host:next': (cb: (res: Ack) => void) => void;
+  /**
+   * Universal "advance": wager→intro (close bets), intro→open, open→reveal (close early), reveal→next, … podium→awards→ended.
+   * Screens send the phase and question they showed; if the game has moved on since (betting or a question
+   * closed by itself), the press is ignored with `wrong_phase` instead of skipping a step.
+   */
+  'host:next': (req: { phase?: GamePhase; questionIndex?: number }, cb: (res: Ack) => void) => void;
   'host:pause': (req: { paused: boolean }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;

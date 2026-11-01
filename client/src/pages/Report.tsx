@@ -33,6 +33,7 @@ export function Report() {
   }
 
   const { game, questions, players, awards } = report;
+  const anyBets = players.some((p) => p.wagerNet !== null);
   const secs = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toLocaleString(lang, { maximumFractionDigits: 1 })} s`);
   const when = new Date(game.startedAt ?? game.endedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
   const minutes = game.startedAt ? Math.max(1, Math.round((game.endedAt - game.startedAt) / 60_000)) : null;
@@ -126,6 +127,7 @@ export function Report() {
                   <th className="num">{t('col_score')}</th>
                   <th className="num">{t('col_correct')}</th>
                   <th className="num">{t('col_avg_time')}</th>
+                  {anyBets && <th className="num">🎲 {t('col_bets')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -138,6 +140,7 @@ export function Report() {
                       {p.correctCount}/{game.questionsPlayed}
                     </td>
                     <td className="num">{secs(p.avgResponseMs)}</td>
+                    {anyBets && <td className="num">{p.wagerNet === null ? '—' : `${p.wagerNet > 0 ? '+' : ''}${p.wagerNet.toLocaleString(lang)}`}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -186,6 +189,7 @@ function QuestionResult({ q, hardest, secs }: { q: QuestionReport; hardest: bool
             {q.partial > 0 && <> · {t('report_partial', { n: q.partial })}</>} · {t('report_avg_time', { s: secs(q.avgResponseMs) })}
             {q.avgPoints !== null && <> · {t('report_avg_points', { n: q.avgPoints })}</>}
           </p>
+          {q.wager && <p className="hint">🎲 {t('report_wager', { ...q.wager, net: `${q.wager.net > 0 ? '+' : ''}${q.wager.net}` })}</p>}
           <ul className="report-options">
             {q.options.map((o) => (
               <li key={o.key} className={o.correct ? 'correct' : ''}>

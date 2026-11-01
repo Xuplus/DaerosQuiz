@@ -5,6 +5,7 @@ import {
   POINT_PRESETS,
   QUESTION_TYPE_IDS,
   TIME_LIMITS,
+  WAGER_HINT_MAX,
   playIssues,
   type MultiQuestion,
   type Option,
@@ -112,6 +113,16 @@ export function QuestionEditor({
             {t('speed_bonus')}
           </label>
           <p className="hint">{t('score_hint', { fast: score(0), slow: score(q.timeLimitSec * 1000) })}</p>
+          <label className="check">
+            <input type="checkbox" checked={!!q.wager} onChange={(e) => set('wager', e.target.checked)} />
+            🎲 {t('wager_question')}
+          </label>
+          {q.wager && (
+            <label>
+              {t('wager_hint_label')}
+              <input maxLength={WAGER_HINT_MAX} placeholder={t('wager_hint_ph')} value={q.hint ?? ''} onChange={(e) => set('hint', e.target.value)} />
+            </label>
+          )}
         </>
       )}
 

@@ -4,7 +4,7 @@ A realtime quiz game for [elnuevos.es](https://elnuevos.es/daerosquiz). Hosts
 build quizzes (true/false, single and multi-select, with images); players join
 from their phones with a PIN and race the clock for points.
 
-Status: **phase 9** — host accounts with admin approval, admin user
+Status: **phase 10** — host accounts with admin approval, admin user
 management, and the quiz editor: true/false, single and multiple choice,
 images on questions and answers, autosave, a shared library, JSON
 import/export — and live games: PIN join from any phone, server-timed
@@ -22,7 +22,8 @@ after N days (admin setting, default 90) — and streak flames, a comeback
 bonus for players in the bottom half, and emoji reactions between questions
 on phones and the big screen — and end-of-game awards (up to 6, shown one
 by one after the podium; admins can rename, restyle or switch each off) plus
-a personal card on every phone. See
+a personal card on every phone — and wager questions, where players bet
+part of their score before the question opens. See
 [`PLAN.md`](./PLAN.md) for the design and roadmap, and
 [`CLAUDE.md`](./CLAUDE.md) for conventions.
 

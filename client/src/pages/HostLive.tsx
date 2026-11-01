@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { ChoiceTile, Countdown, Leaderboard, Podium, QuestionHeader, choicesOf } from '../live/components';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
+import { WagerBadge, WagerHead } from '../live/Wager';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
 
@@ -33,11 +34,14 @@ export function HostLive() {
   }
   if (!g) return <p className="muted center">{t('loading')}</p>;
 
-  const ack = (r: { ok: boolean; error?: LiveErrorCode }) => setActionError(r.ok ? null : (r.error ?? null));
+  // wrong_phase = the game moved on before the press arrived; the screen already shows where it is.
+  const ack = (r: { ok: boolean; error?: LiveErrorCode }) => setActionError(r.ok || r.error === 'wrong_phase' ? null : (r.error ?? null));
   const nextLabel = (): string => {
     switch (g.phase) {
       case 'lobby':
         return t('live_start');
+      case 'wager':
+        return t('live_close_bets');
       case 'intro':
         return t('live_show_answers');
       case 'open':
@@ -129,7 +133,7 @@ export function HostLive() {
             <button
               className="primary big"
               disabled={g.paused || (g.phase === 'lobby' && g.playerCount === 0)}
-              onClick={() => socket.emit(g.phase === 'lobby' ? 'host:start' : 'host:next', ack)}
+              onClick={() => (g.phase === 'lobby' ? socket.emit('host:start', ack) : socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, ack))}
             >
               {nextLabel()} →
             </button>
@@ -145,7 +149,7 @@ export function HostLive() {
               <li key={p.id} className={p.connected ? '' : 'offline'}>
                 <span className={`dot ${p.connected ? 'on' : ''}`} />
                 <span className="pl-name">{p.name}</span>
-                {g.phase === 'open' && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
+                {(g.phase === 'open' || g.phase === 'wager') && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
                 {g.phase !== 'lobby' && <span className="pl-score">{p.score}</span>}
                 {!over && (
                   <button
@@ -205,12 +209,23 @@ function HostStage({ g }: { g: HostGameState }) {
     );
   }
 
+  if (g.phase === 'wager' && g.wager) {
+    return (
+      <div className="center">
+        <WagerHead game={g} w={g.wager} />
+        <p className="hint">{t('wager_decided', { n: g.wager.decided, total: g.playerCount })}</p>
+        <WagerBadge w={g.wager} />
+      </div>
+    );
+  }
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const choices = choicesOf(q, labels);
     const reveal = g.phase === 'reveal';
     return (
       <div>
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
+        {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
         <div className="row-between">

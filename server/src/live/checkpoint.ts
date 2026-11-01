@@ -4,12 +4,13 @@
 // players rejoin with their clientId, keeping name and score.
 import { quizDocSchema } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
-import { MAX_PLAYERS, defaultAwardStyles, type LiveAnswer, type LiveGame, type LivePlayer } from './engine';
+import { MAX_PLAYERS, defaultAwardStyles, type LiveAnswer, type LiveBet, type LiveGame, type LivePlayer } from './engine';
 
 /** Bump when the snapshot shape changes; older snapshots are then dropped, not misread. */
 const SNAPSHOT_VERSION = 1;
 
-type PlayerSnap = Omit<LivePlayer, 'answers' | 'connected' | 'socketId'> & { answers: [number, LiveAnswer][] };
+// `bets` is optional: snapshots from before wager questions lack it.
+type PlayerSnap = Omit<LivePlayer, 'answers' | 'bets' | 'connected' | 'socketId'> & { answers: [number, LiveAnswer][]; bets?: [number, LiveBet][] };
 type GameSnap = Omit<LiveGame, 'players' | 'banned' | 'prevRanks'> & {
   v: number;
   players: PlayerSnap[];
@@ -21,7 +22,7 @@ export function toSnapshot(g: LiveGame): string {
   const snap: GameSnap = {
     ...g,
     v: SNAPSHOT_VERSION,
-    players: [...g.players.values()].map(({ answers, connected: _c, socketId: _s, ...p }) => ({ ...p, answers: [...answers] })),
+    players: [...g.players.values()].map(({ answers, bets, connected: _c, socketId: _s, ...p }) => ({ ...p, answers: [...answers], bets: [...bets] })),
     banned: [...g.banned],
     prevRanks: [...g.prevRanks],
   };
@@ -46,7 +47,8 @@ export function fromSnapshot(json: string): LiveGame | null {
     awardStyles: rest.awardStyles ?? defaultAwardStyles(),
     awards: rest.awards ?? [],
     awardIndex: rest.awardIndex ?? -1,
-    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: new Map(p.answers) }])),
+    wagerEndsAt: rest.wagerEndsAt ?? null,
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: new Map(p.answers), bets: new Map(p.bets ?? []) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };

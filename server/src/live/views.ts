@@ -2,14 +2,16 @@
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
-import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState } from '../../../shared/protocol';
-import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
+import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
+import { answerKeysOf, isWager, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
 import { answeredCount, currentQuestion, isOver, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
 const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'awards', 'ended']);
+/** A wager question's bet stays on screen from betting until its reveal. */
+const SHOWS_WAGER = new Set(['wager', 'intro', 'open', 'reveal']);
 
 export function publicView(g: LiveGame, now: number, ranked = rankings(g)): PublicGameState {
   const q = currentQuestion(g);
@@ -36,10 +38,26 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     reveal: g.phase === 'reveal' ? g.reveal : null,
     leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),
+    wager: wagerInfo(g),
     awards: shownAwards(g),
     awardIndex: g.awardIndex,
     awardCount: g.awards.length,
     serverNow: now,
+  };
+}
+
+/** The current wager question's bet, as counts only: who bet what stays private. */
+function wagerInfo(g: LiveGame): WagerInfo | null {
+  const q = currentQuestion(g);
+  if (!q || !isWager(q) || !SHOWS_WAGER.has(g.phase)) return null;
+  const bets = [...g.players.values()].flatMap((p) => p.bets.get(g.questionIndex) ?? []);
+  return {
+    points: q.points,
+    hint: q.hint ?? '',
+    endsAt: g.phase === 'wager' ? g.wagerEndsAt : null,
+    decided: bets.length,
+    allIn: bets.filter((b) => b.share === 100 && b.amount > 0).length,
+    won: g.phase === 'reveal' ? bets.filter((b) => (b.delta ?? 0) > 0).length : null,
   };
 }
 
@@ -57,7 +75,8 @@ function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
     score: p.score,
     rank: i + 1,
     prevRank: g.prevRanks.get(p.id) ?? null,
-    gained: p.lastResult?.questionIndex === g.questionIndex ? p.lastResult.points : 0,
+    // Net change on the last question: a lost bet can make it negative.
+    gained: p.lastResult?.questionIndex === g.questionIndex ? p.lastResult.points + (p.lastResult.wager?.delta ?? 0) : 0,
     streak: p.streak,
   }));
 }
@@ -81,7 +100,8 @@ export function hostView(g: LiveGame, now: number): HostGameState {
       name: p.name,
       score: p.score,
       connected: p.connected,
-      answered: p.answers.has(g.questionIndex),
+      // While players bet: whether this one has chosen (never how much).
+      answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : p.answers.has(g.questionIndex),
     })),
     liveCounts,
     correctKeys: q ? answerKeysOf(q).correct : [],
@@ -119,6 +139,7 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     optionOrder = g.doc.settings.shuffleOptions ? shuffledIds(ids, `${p.id}:${g.questionIndex}`) : ids;
   }
   const showResult = g.phase === 'reveal' || SHOWS_BOARD.has(g.phase);
+  const bet = q && isWager(q) && SHOWS_WAGER.has(g.phase) ? p.bets.get(g.questionIndex) : undefined;
   return {
     playerId: p.id,
     name: p.name,
@@ -128,6 +149,7 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     comeback: p.comeback,
     myAnswer: p.answers.get(g.questionIndex)?.keys ?? null,
     optionOrder,
+    bet: bet ? { share: bet.share, amount: bet.amount } : null,
     lastResult: showResult ? p.lastResult : null,
     ahead: above ? { name: above.name, gap: above.score - p.score } : null,
     card: isOver(g) && g.startedAt !== null ? playerCard(g, p) : null,

@@ -16,6 +16,17 @@ export interface ScoreInput {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** Wager questions: the shares of their score a player can bet, in %. */
+export const WAGER_SHARES = [0, 25, 50, 100] as const;
+
+/**
+ * What a bet of `share`% stakes. A player with fewer points than the
+ * question is worth may bet that much anyway ("house money").
+ */
+export function wagerStake(score: number, points: number, share: number): number {
+  return Math.round((Math.max(score, points) * share) / 100);
+}
+
 export function scoreAnswer(s: ScoreInput): number {
   if (s.points <= 0 || s.fraction <= 0) return 0;
   const used = clamp(s.responseMs / (s.timeLimitSec * 1000), 0, 1);

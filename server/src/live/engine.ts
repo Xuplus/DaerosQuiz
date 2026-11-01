@@ -2,11 +2,12 @@
 // takes `now` and mutates the game, so it's unit-testable with a fake clock.
 // GameManager owns the timers and sockets; this file owns the rules.
 //
-// lobby → (intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
+// lobby → ([wager] → intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
 import { randomBytes } from 'crypto';
 import { AWARDS, defaultStyle, type AwardStyle, type GameAward } from '../../../shared/awards';
 import {
   NAME_MAX,
+  WAGER_MS,
   cleanName,
   type GamePhase,
   type LiveErrorCode,
@@ -14,10 +15,10 @@ import {
   type RevealInfo,
 } from '../../../shared/protocol';
 import { isNameAllowed } from '../../../shared/names';
-import { answerKeysIfValid, answerKeysOf, grade, type Question } from '../../../shared/questionTypes';
+import { answerKeysIfValid, answerKeysOf, grade, isWager, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
-import { scoreAnswer } from '../../../shared/scoring';
+import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
 import { pickAwards } from './awards';
 
 /** Late answers within this window after the deadline still count (network jitter). */
@@ -39,6 +40,16 @@ export interface LiveAnswer {
   points: number;
 }
 
+/** A bet on a wager question. */
+export interface LiveBet {
+  /** % of the score (one of WAGER_SHARES). */
+  share: number;
+  /** Points staked, fixed when the bet is placed. */
+  amount: number;
+  /** Filled in at reveal: +amount if won, minus what was lost otherwise. */
+  delta: number | null;
+}
+
 export interface LivePlayer {
   id: string;
   clientId: string;
@@ -54,6 +65,8 @@ export interface LivePlayer {
   rtts: number[];
   joinedAt: number;
   answers: Map<number, LiveAnswer>;
+  /** Bets on wager questions, by question index. */
+  bets: Map<number, LiveBet>;
   lastResult: QuestionResult | null;
   /** Below the median score when the current question started (comeback bonus). */
   comeback: boolean;
@@ -90,6 +103,8 @@ export interface LiveGame {
   awardIndex: number;
   /** -1 in the lobby. */
   questionIndex: number;
+  /** When betting closes (wager phase). */
+  wagerEndsAt: number | null;
   introEndsAt: number | null;
   openedAt: number | null;
   closesAt: number | null;
@@ -141,6 +156,7 @@ export function createGame(o: {
     awards: [],
     awardIndex: -1,
     questionIndex: -1,
+    wagerEndsAt: null,
     introEndsAt: null,
     openedAt: null,
     closesAt: null,
@@ -211,6 +227,7 @@ export function join(
     rtts: [],
     joinedAt: o.now,
     answers: new Map(),
+    bets: new Map(),
     lastResult: null,
     comeback: false,
     ranks: [],
@@ -269,6 +286,18 @@ function enterQuestion(g: LiveGame, index: number, now: number): void {
   markComeback(g);
   g.openedAt = null;
   g.closesAt = null;
+  if (isWager(currentQuestion(g)!)) {
+    g.phase = 'wager';
+    g.wagerEndsAt = now + WAGER_MS;
+    g.deadline = g.wagerEndsAt;
+    return;
+  }
+  enterIntro(g, now);
+}
+
+/** Show the question (reading time first, if any). */
+function enterIntro(g: LiveGame, now: number): void {
+  g.wagerEndsAt = null;
   const readMs = g.doc.settings.readSeconds * 1000;
   if (readMs > 0) {
     g.phase = 'intro';
@@ -330,12 +359,20 @@ function closeQuestion(g: LiveGame, now: number): void {
     points += comebackBonus;
     if (a) a.points = points;
     p.score += points;
+    // A bet is won only with a fully right answer; otherwise it's lost (never below 0).
+    const bet = isWager(q) ? p.bets.get(i) : undefined;
+    if (bet) {
+      const lost = Math.min(bet.amount, p.score);
+      bet.delta = fraction === 1 ? bet.amount : 0 - lost; // not -lost: no -0 when nothing was lost
+      p.score += bet.delta;
+    }
     if (a && fraction === 1) {
       p.correctCount++;
       p.correctMs += a.responseMs;
     }
     if (!a && p.connected) p.idle++;
-    p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus };
+    const wager = bet && bet.amount > 0 ? { amount: bet.amount, delta: bet.delta! } : null;
+    p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus, wager };
   }
   // Rank history, for the awards (comeback kid, rollercoaster…).
   rankings(g).forEach((p, r) => {
@@ -391,6 +428,9 @@ export function next(g: LiveGame, now: number): Result {
   switch (g.phase) {
     case 'lobby':
       return start(g, now);
+    case 'wager':
+      enterIntro(g, now);
+      break;
     case 'intro':
       openQuestion(g, now);
       break;
@@ -416,7 +456,7 @@ export function next(g: LiveGame, now: number): Result {
 /** Timer fired. Ignored if stale (paused, or the deadline moved). */
 export function onDeadline(g: LiveGame, now: number): boolean {
   if (g.paused || g.deadline === null || now < g.deadline) return false;
-  if (g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards') {
+  if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards') {
     next(g, now);
     return true;
   }
@@ -435,6 +475,7 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
     return;
   }
   const delta = now - (g.pausedAt ?? now);
+  if (g.wagerEndsAt !== null) g.wagerEndsAt += delta;
   if (g.introEndsAt !== null) g.introEndsAt += delta;
   if (g.openedAt !== null) g.openedAt += delta;
   if (g.closesAt !== null) g.closesAt += delta;
@@ -499,11 +540,29 @@ export function submitAnswer(g: LiveGame, playerId: string, questionIndex: numbe
   return { ok: true };
 }
 
-/** Close the question as soon as every connected player has answered. */
+/** Place a bet on the current wager question. The stake is fixed now; first bet is final. */
+export function submitBet(g: LiveGame, playerId: string, questionIndex: number, share: unknown, now: number): Result {
+  const p = g.players.get(playerId);
+  if (!p) return err('not_in_game');
+  if (g.paused) return err('paused');
+  if (questionIndex !== g.questionIndex || g.phase !== 'wager') return err('too_late');
+  if (p.bets.has(questionIndex)) return err('already_answered');
+  if (!(WAGER_SHARES as readonly unknown[]).includes(share)) return err('bad_request');
+  const q = currentQuestion(g)!;
+  p.bets.set(questionIndex, { share: share as number, amount: wagerStake(p.score, q.points, share as number), delta: null });
+  g.lastActivity = now;
+  maybeCloseEarly(g, now);
+  return { ok: true };
+}
+
+/** Move on as soon as every connected player has answered (or, in the wager phase, bet). */
 export function maybeCloseEarly(g: LiveGame, now: number): void {
-  if (g.phase !== 'open' || g.paused) return;
+  if ((g.phase !== 'open' && g.phase !== 'wager') || g.paused) return;
   const connected = [...g.players.values()].filter((p) => p.connected);
-  if (connected.length > 0 && connected.every((p) => p.answers.has(g.questionIndex))) closeQuestion(g, now);
+  if (!connected.length) return;
+  const i = g.questionIndex;
+  if (g.phase === 'open' && connected.every((p) => p.answers.has(i))) closeQuestion(g, now);
+  else if (g.phase === 'wager' && connected.every((p) => p.bets.has(i))) enterIntro(g, now);
 }
 
 export function answeredCount(g: LiveGame): number {

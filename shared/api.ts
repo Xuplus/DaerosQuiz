@@ -166,6 +166,8 @@ export interface QuestionReport {
   partial: number;
   avgResponseMs: number | null;
   avgPoints: number | null;
+  /** Wager questions: bets placed (above 0), all in, won, and the points won minus lost. */
+  wager: { bets: number; allIn: number; won: number; net: number } | null;
 }
 
 export interface PlayerReport {
@@ -175,6 +177,8 @@ export interface PlayerReport {
   correctCount: number;
   answered: number;
   avgResponseMs: number | null;
+  /** Points won minus lost on bets (null = never bet). */
+  wagerNet: number | null;
 }
 
 export interface GameReport {

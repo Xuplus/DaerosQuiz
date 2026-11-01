@@ -155,7 +155,7 @@ async function main(): Promise<void> {
   };
   const next = async () => {
     nextAt = Date.now();
-    const r = await host.timeout(5000).emitWithAck(hs!.phase === 'lobby' ? 'host:start' : 'host:next');
+    const r = hs!.phase === 'lobby' ? await host.timeout(5000).emitWithAck('host:start') : await host.timeout(5000).emitWithAck('host:next', {});
     if (!r.ok) throw new Error(`next failed: ${r.error}`);
   };
 

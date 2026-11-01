@@ -7,6 +7,7 @@ import { ChoiceTile, Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionH
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
+import { WagerBadge, WagerHead } from '../live/Wager';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
@@ -51,7 +52,8 @@ export function Present() {
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
         if (g.paused || g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
-        socket.emit(g.phase === 'lobby' ? 'host:start' : 'host:next', () => {});
+        if (g.phase === 'lobby') socket.emit('host:start', () => {});
+        else socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
@@ -156,12 +158,23 @@ function Stage({ g }: { g: HostGameState }) {
     );
   }
 
+  if (g.phase === 'wager' && g.wager) {
+    return (
+      <div className="present-wager">
+        <WagerHead game={g} w={g.wager} />
+        <p className="present-answered">{t('wager_decided', { n: g.wager.decided, total: g.playerCount })}</p>
+        <WagerBadge w={g.wager} />
+      </div>
+    );
+  }
+
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
     const choices = choicesOf(q, labels);
     return (
       <div className="present-question">
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
+        {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
         {g.phase !== 'intro' && (
@@ -239,7 +252,7 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     if (!p) return; // nothing plays for the state we arrive in
     if (g.phase === 'lobby' && g.playerCount > p.players) sfx.join();
     if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
-    if (g.phase === 'intro') sfx.question();
+    if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
     else if (g.phase === 'reveal') sfx.reveal();
     else if (g.phase === 'leaderboard') sfx.leaderboard();

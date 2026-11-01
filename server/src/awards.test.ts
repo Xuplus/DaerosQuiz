@@ -232,13 +232,13 @@ test('admin Awards page: rename, switch off, reset; new games use it and reports
     await sleep(50);
     assert.ok((await ps[0].timeout(2000).emitWithAck('player:answer', { questionIndex: q, answer: true })).ok);
     assert.ok((await ps[1].timeout(2000).emitWithAck('player:answer', { questionIndex: q, answer: false })).ok);
-    await h.timeout(2000).emitWithAck('host:next'); // reveal → next question, or the podium
+    await h.timeout(2000).emitWithAck('host:next', {}); // reveal → next question, or the podium
   }
   await sleep(100);
   assert.equal(hs!.phase, 'podium');
   const count = hs!.awardCount;
   assert.ok(count >= 2);
-  for (let i = 0; i < count; i++) await h.timeout(2000).emitWithAck('host:next');
+  for (let i = 0; i < count; i++) await h.timeout(2000).emitWithAck('host:next', {});
   await sleep(100);
   assert.equal(hs!.phase, 'awards');
   const shown = hs!.awards!;

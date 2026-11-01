@@ -16,6 +16,8 @@ const baseOf = (q?: Question) => ({
   points: q?.points ?? 1000,
   speedBonus: q?.speedBonus ?? true,
   explanation: q?.explanation ?? '',
+  wager: q?.wager ?? false,
+  hint: q?.hint ?? '',
 });
 
 export function newQuestion(type: QuestionType = 'single'): Question {

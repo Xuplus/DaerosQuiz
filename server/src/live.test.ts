@@ -167,16 +167,16 @@ test('full game over sockets', async () => {
   // Next question; nobody answers in time → host closes it early with Next.
   // (Listeners are attached before emitting: the state can arrive before the ack.)
   const q2Open = waitFor(h, 'host:state', (s) => s.phase === 'open' && s.questionIndex === 1);
-  await h.timeout(2000).emitWithAck('host:next');
+  await h.timeout(2000).emitWithAck('host:next', {});
   await q2Open;
   const q2Reveal = waitFor(h, 'host:state', (s) => s.phase === 'reveal');
-  await h.timeout(2000).emitWithAck('host:next');
+  await h.timeout(2000).emitWithAck('host:next', {});
   const hostReveal: HostGameState = await q2Reveal;
   assert.deepEqual(hostReveal.correctKeys, ['a']);
 
   // Last question → podium; results are saved.
   const podium = waitFor(players[0].s, 'game:state', (s) => s.phase === 'podium');
-  await h.timeout(2000).emitWithAck('host:next');
+  await h.timeout(2000).emitWithAck('host:next', {});
   const pd = await podium;
   assert.equal(pd.leaderboard?.length, 2);
   const row = db.prepare('SELECT player_count FROM games WHERE pin = ?').get(pin) as { player_count: number };
