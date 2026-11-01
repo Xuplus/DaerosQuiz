@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_OPTIONS, baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, type PlayIssue } from './common';
+import { MAX_OPTIONS, baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Multi select: 2–6 options, at least one correct. Answer = the chosen option ids.
 export const multiSchema = z.object({
@@ -30,4 +30,8 @@ export const multi = {
     if (q.scoring === 'all_or_nothing') return hits === correct.length && wrong === 0 ? 1 : 0;
     return Math.max(0, (hits - wrong) / correct.length);
   },
+  toPublic: (q: MultiQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
+  keys: (q: MultiQuestion) => q.options.map((o) => o.id),
+  correctKeys: (q: MultiQuestion) => q.options.filter((o) => o.correct).map((o) => o.id),
+  answerKeys: (answer: string[]) => answer,
 };

@@ -15,13 +15,14 @@ export async function startTestServer(): Promise<{ url: string; db: DB; close: (
   writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>dq</title>');
   const db = openDb(':memory:');
   const mediaDir = mkdtempSync(path.join(tmpdir(), 'dq-media-'));
-  const { httpServer, io } = createApp({ base: BASE, clientDist: dist, db, mediaDir });
+  const { httpServer, io, games } = createApp({ base: BASE, clientDist: dist, db, mediaDir });
   await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   return {
     url,
     db,
     close: () => {
+      games.shutdown();
       io.close();
       db.close();
     },

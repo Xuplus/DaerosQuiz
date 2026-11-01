@@ -1,0 +1,180 @@
+import { randomInt } from 'crypto';
+import type { Server } from 'socket.io';
+import type { ClientToServerEvents, ServerToClientEvents } from '../../../shared/protocol';
+import type { QuizDoc } from '../../../shared/schemas/quiz';
+import type { DB } from '../db';
+import { saveResults } from '../db/results';
+import { createGame, end, isOver, onDeadline, rankings, type LiveGame, type LivePlayer } from './engine';
+import { hostView, publicView, selfView } from './views';
+
+export interface SocketData {
+  userId?: number;
+  /** Set on player sockets. */
+  pin?: string;
+  playerId?: string;
+  /** Set on host sockets (control screen). */
+  hostPin?: string;
+}
+
+export type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+export const playersRoom = (pin: string) => `g:${pin}:p`;
+export const hostsRoom = (pin: string) => `g:${pin}:h`;
+
+/** Non-urgent updates (joins, answer counts) are coalesced into one broadcast per window. */
+const FLUSH_MS = 250;
+const PING_EVERY_MS = 5000;
+const RTT_SAMPLES = 5;
+/** Consider a game "live" (blocks deploys) if anything happened recently. */
+const LIVE_IDLE_MS = 15 * 60_000;
+const ENDED_TTL_MS = 15 * 60_000;
+const ABANDONED_MS = 2 * 60 * 60_000;
+
+/** What, if changed by a mutation, means everyone must hear about it right away. */
+const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.paused}`;
+
+/**
+ * Owns the in-memory games: PINs, timers, broadcasting and persistence. All
+ * rule changes go through `mutate`, which decides how urgently to broadcast.
+ */
+export class GameManager {
+  private games = new Map<string, LiveGame>();
+  private timers = new Map<string, { deadline: number; handle: NodeJS.Timeout }>();
+  private pending = new Map<string, NodeJS.Timeout>();
+  private intervals: NodeJS.Timeout[] = [];
+
+  constructor(
+    private io: IO,
+    private db: DB,
+    private now: () => number = Date.now,
+  ) {
+    this.intervals.push(setInterval(() => this.pingAll(), PING_EVERY_MS).unref());
+    this.intervals.push(setInterval(() => this.sweep(), 60_000).unref());
+  }
+
+  get(pin: string): LiveGame | undefined {
+    return this.games.get(pin);
+  }
+
+  /** Games that are running or recently active (deploys wait for these). */
+  countLive(): number {
+    const now = this.now();
+    let n = 0;
+    for (const g of this.games.values()) if (!isOver(g) && now - g.lastActivity < LIVE_IDLE_MS) n++;
+    return n;
+  }
+
+  countForHost(userId: number): number {
+    let n = 0;
+    for (const g of this.games.values()) if (g.hostId === userId && !isOver(g)) n++;
+    return n;
+  }
+
+  create(quizId: number, hostId: number, doc: QuizDoc): LiveGame {
+    let pin: string;
+    do pin = String(randomInt(100000, 1000000));
+    while (this.games.has(pin));
+    const g = createGame({ pin, quizId, hostId, doc, now: this.now() });
+    this.games.set(pin, g);
+    return g;
+  }
+
+  /** Apply a rule change, then broadcast (immediately if the phase changed) and re-arm the timer. */
+  mutate<T>(g: LiveGame, fn: (now: number) => T): T {
+    const before = stamp(g);
+    const result = fn(this.now());
+    this.afterChange(g, stamp(g) !== before);
+    return result;
+  }
+
+  private afterChange(g: LiveGame, urgent: boolean): void {
+    if (isOver(g) && g.startedAt !== null && !g.persisted) {
+      g.persisted = true;
+      try {
+        saveResults(this.db, g);
+      } catch (e) {
+        console.error(`saving results for ${g.pin} failed:`, e);
+      }
+    }
+    this.reconcileTimer(g);
+    if (urgent) this.flush(g, true);
+    else if (!this.pending.has(g.pin)) {
+      this.pending.set(g.pin, setTimeout(() => this.flush(g, false), FLUSH_MS));
+    }
+  }
+
+  /** Broadcast public + host state; with `selves`, also every player's private view. */
+  flush(g: LiveGame, selves: boolean): void {
+    clearTimeout(this.pending.get(g.pin));
+    this.pending.delete(g.pin);
+    if (!this.games.has(g.pin)) return;
+    const now = this.now();
+    const ranked = rankings(g);
+    this.io.to(playersRoom(g.pin)).emit('game:state', publicView(g, now, ranked));
+    this.io.to(hostsRoom(g.pin)).emit('host:state', hostView(g, now));
+    if (selves) for (const p of g.players.values()) this.sendSelf(g, p, ranked);
+  }
+
+  sendSelf(g: LiveGame, p: LivePlayer, ranked = rankings(g)): void {
+    if (p.socketId) this.io.to(p.socketId).emit('game:you', selfView(g, p, ranked));
+  }
+
+  private reconcileTimer(g: LiveGame): void {
+    const existing = this.timers.get(g.pin);
+    if (existing && existing.deadline === g.deadline) return;
+    if (existing) clearTimeout(existing.handle);
+    this.timers.delete(g.pin);
+    if (g.deadline === null || !this.games.has(g.pin)) return;
+    const deadline = g.deadline;
+    const handle = setTimeout(() => {
+      this.timers.delete(g.pin);
+      if (this.games.get(g.pin) === g) this.mutate(g, (now) => onDeadline(g, now));
+    }, Math.max(0, deadline - this.now()));
+    this.timers.set(g.pin, { deadline, handle });
+  }
+
+  /** Measure each player's round trip; half of it is credited back on their answers. */
+  private pingAll(): void {
+    for (const g of this.games.values()) {
+      if (isOver(g)) continue;
+      for (const p of g.players.values()) {
+        const socket = p.socketId ? this.io.sockets.sockets.get(p.socketId) : undefined;
+        if (!socket) continue;
+        const t0 = Date.now();
+        socket.timeout(3000).emit('srv:ping', (e: Error | null) => {
+          if (e) return;
+          p.rtts.push(Date.now() - t0);
+          if (p.rtts.length > RTT_SAMPLES) p.rtts.shift();
+        });
+      }
+    }
+  }
+
+  remove(g: LiveGame): void {
+    clearTimeout(this.timers.get(g.pin)?.handle);
+    clearTimeout(this.pending.get(g.pin));
+    this.timers.delete(g.pin);
+    this.pending.delete(g.pin);
+    this.games.delete(g.pin);
+    this.io.in(playersRoom(g.pin)).socketsLeave(playersRoom(g.pin));
+    this.io.in(hostsRoom(g.pin)).socketsLeave(hostsRoom(g.pin));
+  }
+
+  /** Drop finished games after a while, and end games nobody has touched in hours. */
+  sweep(): void {
+    const now = this.now();
+    for (const g of [...this.games.values()]) {
+      if (isOver(g)) {
+        if (now - (g.endedAt ?? now) > ENDED_TTL_MS) this.remove(g);
+      } else if (now - g.lastActivity > ABANDONED_MS) {
+        this.mutate(g, (t) => end(g, t));
+        this.remove(g);
+      }
+    }
+  }
+
+  shutdown(): void {
+    for (const i of this.intervals) clearInterval(i);
+    for (const g of [...this.games.values()]) this.remove(g);
+  }
+}

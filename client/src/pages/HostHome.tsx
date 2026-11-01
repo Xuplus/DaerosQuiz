@@ -6,6 +6,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useLang, useT } from '../i18n';
+import { useStartGame } from '../live/useStartGame';
 import { mediaUrl } from '../media';
 
 type Scope = 'mine' | 'library';
@@ -21,6 +22,7 @@ export function HostHome() {
   const [quizzes, setQuizzes] = useState<QuizSummary[] | null>(null);
   const [err, setErr] = useState<FormErr | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const game = useStartGame();
 
   // Debounced search.
   useEffect(() => {
@@ -96,6 +98,7 @@ export function HostHome() {
 
       <input type="search" placeholder={t('search_ph')} value={search} onChange={(e) => setSearch(e.target.value)} />
       <FormError err={err} />
+      {game.error && <div className="form-error">{game.error}</div>}
 
       {quizzes === null ? (
         <p className="muted">{t('loading')}</p>
@@ -120,6 +123,9 @@ export function HostHome() {
                     {!mine && <> · {t('by_owner', { name: q.ownerName })}</>} · {t('updated', { date: date(q.updatedAt) })}
                   </div>
                   <div className="row-actions">
+                    <button className="primary" disabled={game.busy || q.questionCount === 0} onClick={() => void game.play(q.id)}>
+                      ▶ {t('act_play')}
+                    </button>
                     <Link className="button small" to={`/edit/${q.id}`}>
                       {t(editable ? 'act_edit' : 'act_open')}
                     </Link>

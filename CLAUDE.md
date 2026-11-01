@@ -17,7 +17,7 @@ ElNuevos repo.
 ## Layout
 
 - `shared/` — shared by client and server. Change here first.
-  - `protocol.ts` — socket events + `PROTOCOL_VERSION`.
+  - `protocol.ts` — socket events + `PROTOCOL_VERSION`, live-game state shapes (`PublicGameState`, `PlayerSelf`, `HostGameState`).
   - `api.ts` — REST response types + `ApiErrorCode`s.
   - `schemas/` — zod schemas used by **both** the forms and the REST handlers (`auth.ts`, `quiz.ts` = quiz doc, settings, export envelope).
   - `questionTypes/` — **the question-type registry** (`true_false`, `single`, `multi`): per type a draft schema, `answerSchema`, `playIssues` (is it playable?) and `grade` (pure, 0–1).
@@ -27,9 +27,11 @@ ElNuevos repo.
   - `db/` — SQLite (`better-sqlite3`). `index.ts` = open + migration runner; `migrations/NNN_*.sql` (never edit a shipped one — add a new file); `users.ts` = repo + `audit()`; `quizzes.ts` (questions stored as JSON rows with `schema_version`); `media.ts` (magic-byte sniffing).
   - `auth/` — scrypt passwords, sessions (hashed tokens), rate limiter, Express middleware (`requireUser`, `requireAdmin`, CSRF header check).
   - `api/` — REST under `{BASE}/api`: `auth.ts` (`/auth/signup|login|logout|me|password`), `admin.ts` (`/admin/users…`), `quizzes.ts` (`/quizzes` CRUD, `?scope=library`, `/import`, `/:id/duplicate`), `media.ts` (`POST /media` raw image body; files served at `{BASE}/media/<ref>`).
+  - `live/` — live games. `engine.ts` = **pure state machine** (fake-clock testable: lobby → intro → open → reveal → leaderboard → podium → ended, timing, scoring, streaks, pause); `views.ts` = **redaction** (public / self / host views); `manager.ts` = in-memory games, PINs, timers, coalesced broadcasts, RTT pings, results persistence; `sockets.ts` = socket handlers + cookie auth for hosts.
+  - `db/results.ts` + migration `003_games.sql` — results written once at podium/end.
   - `scripts/` — `createAdmin.ts`, `backup.ts`.
   - `*.test.ts` (node:test via tsx) + `testUtil.ts` (in-memory DB server + cookie-keeping client).
-- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
+- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`, `Play` = player phone, `HostLive` = host control), `live/` (answer tiles, countdown, leaderboard, `useStartGame`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
 - `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
 
 ## Commands
@@ -59,7 +61,8 @@ Always run `npm run typecheck` and `npm run test` after changes.
 - **Shared header UX.** The top bar (`Shell` in `client/src/App.tsx`) is a flow flex row — 🏠 home link (`href="/"`) + title on the left, language switch on the right. Don't absolutely-position controls.
 - **Auth.** Session cookie `dq_sid` is `HttpOnly; SameSite=Lax; Path=/daerosquiz` (+ `Secure` behind Caddy via `trust proxy`). Only a SHA-256 of the token is stored. Every mutating API call must send `X-DQ: 1` (the client `api()` helper does). New hosts start `pending` until an admin approves; admins are created only with the CLI. Never return a `User` from the API — use `toPublic()`.
 - **Adding a question type:** a module in `shared/questionTypes/` (copy `single.ts`), register it in `shared/questionTypes/index.ts`, add its editor to `TYPE_EDITORS` in `client/src/questionTypes/editors.tsx` and its conversion in `convertQuestion`, plus `type_<id>` strings. Nothing else should switch on `type`. If an existing type's shape changes, bump its `schemaVersion` and upgrade old rows in `server/src/db/quizzes.ts#loadQuestion`.
-- **Drafts vs playable.** Quiz/question schemas are draft-tolerant (autosave accepts half-written questions). Playability = `playIssues()`; the live game must refuse to start a quiz with issues.
+- **Live games:** every rule change goes through `GameManager.mutate()` (it persists, re-arms the timer and decides between an immediate broadcast — phase/question/pause changed — and a coalesced 250 ms one). Never emit game state except via `views.ts`. Players get one identical `game:state` broadcast + their own `game:you`; never per-player full state on every answer. The server's clock decides response time (minus ≤250 ms latency credit from `srv:ping` RTTs); first answer is final.
+- **Drafts vs playable.** Quiz/question schemas are draft-tolerant (autosave accepts half-written questions). Playability = `playIssues()`; `host:open` refuses a quiz with issues.
 - **Saves are whole-document with a `revision`** (optimistic concurrency → 409 `conflict`).
 - **Images:** the browser resizes/re-encodes (≤1600 px WebP, strips EXIF); the server trusts only magic bytes (jpg/png/webp/gif, never SVG), names files randomly, serves them immutable with `nosniff` + `CSP default-src 'none'`. Files are shared by duplicated quizzes and never deleted yet (no GC).
 - **API errors** are `{ ok: false, error: ApiErrorCode }`. Adding a code means adding `err_<code>` to both languages in `client/src/i18n.ts`; field issues map to `field_<name>`.

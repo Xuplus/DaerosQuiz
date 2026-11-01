@@ -2,7 +2,9 @@
 // here first. Bump PROTOCOL_VERSION whenever an event's shape changes, so a
 // stale browser tab (open across a deploy) is told to reload instead of
 // sending messages the new server no longer understands.
-export const PROTOCOL_VERSION = 1;
+import type { PlayIssue, PublicQuestion } from './questionTypes/common';
+
+export const PROTOCOL_VERSION = 2;
 
 export interface HelloRequest {
   protocol: number;
@@ -12,12 +14,154 @@ export type HelloResponse =
   | { ok: true; protocol: number; serverTime: number }
   | { ok: false; error: 'protocol_mismatch'; protocol: number };
 
-export interface ClientToServerEvents {
-  hello: (req: HelloRequest, cb: (res: HelloResponse) => void) => void;
+// ---------------------------------------------------------------- live games
+
+/**
+ * lobby → (intro → open → reveal → [leaderboard])×N → podium → ended.
+ * intro = question shown, answers hidden (reading isn't timed); open = timer
+ * running; reveal = correct answer + distribution; podium = final results.
+ */
+export type GamePhase = 'lobby' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'ended';
+
+export interface LeaderboardEntry {
+  playerId: string;
+  name: string;
+  score: number;
+  rank: number;
 }
 
-// Live-game events (game:state, game:you, answer:ack, host:tally) land here in phase 3.
-export interface ServerToClientEvents {}
+export interface RevealInfo {
+  /** Tally keys of the correct answers (option ids, or 'true'/'false'). */
+  correct: string[];
+  /** Number of players who picked each key (multi: each ticked option counts). */
+  counts: Record<string, number>;
+  answered: number;
+  explanation: string;
+}
+
+/**
+ * What every player sees — identical for all players, broadcast once per
+ * change, and never containing correct answers before REVEAL. Times are
+ * server epoch ms; `serverNow` lets the client correct for clock skew.
+ */
+export interface PublicGameState {
+  pin: string;
+  title: string;
+  phase: GamePhase;
+  paused: boolean;
+  locked: boolean;
+  playerCount: number;
+  answeredCount: number;
+  questionIndex: number;
+  questionCount: number;
+  question: PublicQuestion | null;
+  introEndsAt: number | null;
+  /** Length of the intro (reading time), for the countdown bar. */
+  readMs: number;
+  openedAt: number | null;
+  closesAt: number | null;
+  reveal: RevealInfo | null;
+  leaderboard: LeaderboardEntry[] | null;
+  serverNow: number;
+}
+
+export interface QuestionResult {
+  questionIndex: number;
+  answered: boolean;
+  /** 1 correct, 0 wrong, in between = partial credit. */
+  fraction: number;
+  points: number;
+  streak: number;
+}
+
+/** One player's private view (sent only to that player's sockets). */
+export interface PlayerSelf {
+  playerId: string;
+  name: string;
+  score: number;
+  rank: number;
+  streak: number;
+  /** Tally keys of my answer to the current question, if I've answered. */
+  myAnswer: string[] | null;
+  /** Option ids in the order *this* player sees them (per-player shuffle). */
+  optionOrder: string[] | null;
+  lastResult: QuestionResult | null;
+  /** The player ranked just above me, for "x points behind Ana". */
+  ahead: { name: string; gap: number } | null;
+}
+
+export interface HostPlayer {
+  id: string;
+  name: string;
+  score: number;
+  connected: boolean;
+  answered: boolean;
+}
+
+/** The host's control view: public state plus players, live tallies and answers. */
+export interface HostGameState extends PublicGameState {
+  quizId: number;
+  players: HostPlayer[];
+  /** Live per-key tallies for the current question (host only while OPEN). */
+  liveCounts: Record<string, number>;
+  /** Correct keys of the current question (host only). */
+  correctKeys: string[];
+  /** Player cap for this game. */
+  maxPlayers: number;
+}
+
+export type LiveErrorCode =
+  | 'bad_request'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'rate_limited'
+  | 'game_not_found'
+  | 'game_locked'
+  | 'game_full'
+  | 'kicked'
+  | 'not_in_game'
+  | 'quiz_not_found'
+  | 'quiz_not_ready'
+  | 'too_many_games'
+  | 'no_players'
+  | 'too_late'
+  | 'already_answered'
+  | 'paused'
+  | 'wrong_phase';
+
+export type Ack<T extends object = object> =
+  | ({ ok: true } & T)
+  | { ok: false; error: LiveErrorCode; issues?: { question: number; issues: PlayIssue[] }[] };
+
+export interface ClientToServerEvents {
+  hello: (req: HelloRequest, cb: (res: HelloResponse) => void) => void;
+
+  // Players (no account).
+  'player:join': (req: { pin: string; name: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
+  'player:rejoin': (req: { pin: string; clientId: string }, cb: (res: Ack<{ playerId: string }>) => void) => void;
+  'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
+  'player:leave': () => void;
+
+  // Hosts (session cookie on the socket handshake).
+  'host:open': (req: { quizId: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
+  'host:attach': (req: { pin: string }, cb: (res: Ack) => void) => void;
+  'host:start': (cb: (res: Ack) => void) => void;
+  /** Universal "advance": intro→open, open→reveal (close early), reveal→next, … podium→ended. */
+  'host:next': (cb: (res: Ack) => void) => void;
+  'host:pause': (req: { paused: boolean }) => void;
+  'host:lock': (req: { locked: boolean }) => void;
+  'host:kick': (req: { playerId: string }) => void;
+  'host:end': () => void;
+}
+
+export interface ServerToClientEvents {
+  'game:state': (s: PublicGameState) => void;
+  'game:you': (s: PlayerSelf) => void;
+  'game:kicked': () => void;
+  'host:state': (s: HostGameState) => void;
+  /** Server-initiated ping; the ack round trip measures latency for fair timing. */
+  'srv:ping': (cb: () => void) => void;
+}
 
 /** GET {BASE}/health — also polled by deploy/redeploy.sh to wait for idle. */
 export interface HealthResponse {
@@ -26,3 +170,17 @@ export interface HealthResponse {
   liveGames: number;
   players: number;
 }
+
+/** Player names: trimmed, single-spaced, no control characters. */
+export const NAME_MAX = 20;
+export function cleanName(raw: string): string {
+  return raw
+    .replace(/[\p{C}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_MAX);
+}
+
+export const PIN_LENGTH = 6;
+export const isPin = (s: string) => /^\d{6}$/.test(s);
+export const isClientId = (s: string) => /^[A-Za-z0-9_-]{8,64}$/.test(s);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, type PlayIssue } from './common';
+import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Single select: 2–6 options, exactly one correct. Answer = the chosen option id.
 export const singleSchema = z.object({
@@ -22,4 +22,8 @@ export const single = {
   grade(q: SingleQuestion, answer: string): number {
     return q.options.some((o) => o.id === answer && o.correct) ? 1 : 0;
   },
+  toPublic: (q: SingleQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
+  keys: (q: SingleQuestion) => q.options.map((o) => o.id),
+  correctKeys: (q: SingleQuestion) => q.options.filter((o) => o.correct).map((o) => o.id),
+  answerKeys: (answer: string) => [answer],
 };

@@ -1,0 +1,397 @@
+// The live-game state machine. Pure apart from id generation: every function
+// takes `now` and mutates the game, so it's unit-testable with a fake clock.
+// GameManager owns the timers and sockets; this file owns the rules.
+//
+// lobby → (intro → open → reveal → [leaderboard])×N → podium → ended
+import { randomBytes } from 'crypto';
+import {
+  NAME_MAX,
+  cleanName,
+  type GamePhase,
+  type LiveErrorCode,
+  type QuestionResult,
+  type RevealInfo,
+} from '../../../shared/protocol';
+import { answerKeysIfValid, answerKeysOf, grade, type Question } from '../../../shared/questionTypes';
+import type { QuizDoc } from '../../../shared/schemas/quiz';
+import { scoreAnswer } from '../../../shared/scoring';
+
+/** Late answers within this window after the deadline still count (network jitter). */
+export const ANSWER_GRACE_MS = 300;
+/** Half the player's median RTT is subtracted from their time, capped here. */
+export const MAX_LATENCY_COMP_MS = 250;
+/** How long reveal/leaderboard stay up in auto-advance mode. */
+export const AUTO_ADVANCE_MS = 6000;
+export const MAX_PLAYERS = 200;
+
+export interface LiveAnswer {
+  keys: string[];
+  fraction: number;
+  responseMs: number;
+  /** Filled in at reveal. */
+  points: number;
+}
+
+export interface LivePlayer {
+  id: string;
+  clientId: string;
+  name: string;
+  score: number;
+  streak: number;
+  correctCount: number;
+  /** Total response time of fully-correct answers: the leaderboard tie-break. */
+  correctMs: number;
+  connected: boolean;
+  socketId: string | null;
+  /** Recent round-trip times (ms) from server pings. */
+  rtts: number[];
+  joinedAt: number;
+  answers: Map<number, LiveAnswer>;
+  lastResult: QuestionResult | null;
+}
+
+export interface LiveGame {
+  pin: string;
+  quizId: number;
+  hostId: number;
+  title: string;
+  /** Snapshot taken when the game opened; editing the quiz doesn't affect it. */
+  doc: QuizDoc;
+  phase: GamePhase;
+  paused: boolean;
+  pausedAt: number | null;
+  /** Time left on the deadline when paused. */
+  remainingMs: number | null;
+  locked: boolean;
+  /** -1 in the lobby. */
+  questionIndex: number;
+  introEndsAt: number | null;
+  openedAt: number | null;
+  closesAt: number | null;
+  /** When GameManager should call onDeadline (null = waiting for the host). */
+  deadline: number | null;
+  reveal: RevealInfo | null;
+  players: Map<string, LivePlayer>;
+  /** clientIds of kicked players. */
+  banned: Set<string>;
+  createdAt: number;
+  startedAt: number | null;
+  endedAt: number | null;
+  lastActivity: number;
+  persisted: boolean;
+}
+
+export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: LiveErrorCode };
+const err = (error: LiveErrorCode) => ({ ok: false as const, error });
+
+export function createGame(o: { pin: string; quizId: number; hostId: number; doc: QuizDoc; now: number }): LiveGame {
+  return {
+    pin: o.pin,
+    quizId: o.quizId,
+    hostId: o.hostId,
+    title: o.doc.title,
+    doc: o.doc,
+    phase: 'lobby',
+    paused: false,
+    pausedAt: null,
+    remainingMs: null,
+    locked: false,
+    questionIndex: -1,
+    introEndsAt: null,
+    openedAt: null,
+    closesAt: null,
+    deadline: null,
+    reveal: null,
+    players: new Map(),
+    banned: new Set(),
+    createdAt: o.now,
+    startedAt: null,
+    endedAt: null,
+    lastActivity: o.now,
+    persisted: false,
+  };
+}
+
+export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.questions[g.questionIndex];
+export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'ended';
+
+// ------------------------------------------------------------------ players
+
+/** "Ana", "Ana 2", "Ana 3"… (case-insensitive), always within NAME_MAX. */
+export function uniqueName(g: LiveGame, wanted: string): string {
+  const taken = new Set([...g.players.values()].map((p) => p.name.toLowerCase()));
+  const base = cleanName(wanted) || 'Player';
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    const name = base.slice(0, NAME_MAX - suffix.length) + suffix;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+export function findByClientId(g: LiveGame, clientId: string): LivePlayer | undefined {
+  for (const p of g.players.values()) if (p.clientId === clientId) return p;
+  return undefined;
+}
+
+/** Join (or re-join with the same clientId, keeping score and name). */
+export function join(
+  g: LiveGame,
+  o: { clientId: string; name: string; now: number },
+): Result<{ player: LivePlayer; rejoined: boolean }> {
+  if (g.banned.has(o.clientId)) return err('kicked');
+  const existing = findByClientId(g, o.clientId);
+  if (existing) {
+    existing.connected = true;
+    return { ok: true, player: existing, rejoined: true };
+  }
+  if (isOver(g)) return err('game_locked');
+  if (g.locked) return err('game_locked');
+  if (g.players.size >= MAX_PLAYERS) return err('game_full');
+  const player: LivePlayer = {
+    id: randomBytes(8).toString('hex'),
+    clientId: o.clientId,
+    name: uniqueName(g, o.name),
+    score: 0,
+    streak: 0,
+    correctCount: 0,
+    correctMs: 0,
+    connected: true,
+    socketId: null,
+    rtts: [],
+    joinedAt: o.now,
+    answers: new Map(),
+    lastResult: null,
+  };
+  g.players.set(player.id, player);
+  g.lastActivity = o.now;
+  return { ok: true, player, rejoined: false };
+}
+
+/** Remove a player; kicked players can't come back with the same device. */
+export function removePlayer(g: LiveGame, playerId: string, now: number, ban: boolean): void {
+  const p = g.players.get(playerId);
+  if (!p) return;
+  g.players.delete(playerId);
+  if (ban) g.banned.add(p.clientId);
+  maybeCloseEarly(g, now);
+}
+
+export function setConnected(g: LiveGame, playerId: string, connected: boolean, now: number): void {
+  const p = g.players.get(playerId);
+  if (!p) return;
+  p.connected = connected;
+  if (!connected) {
+    p.socketId = null;
+    maybeCloseEarly(g, now);
+  }
+}
+
+// ---------------------------------------------------------------- lifecycle
+
+export function start(g: LiveGame, now: number): Result {
+  if (g.phase !== 'lobby') return err('wrong_phase');
+  if (g.players.size === 0) return err('no_players');
+  g.startedAt = now;
+  if (g.doc.settings.lockLobbyOnStart) g.locked = true;
+  enterQuestion(g, 0, now);
+  return { ok: true };
+}
+
+function enterQuestion(g: LiveGame, index: number, now: number): void {
+  g.questionIndex = index;
+  g.reveal = null;
+  g.openedAt = null;
+  g.closesAt = null;
+  const readMs = g.doc.settings.readSeconds * 1000;
+  if (readMs > 0) {
+    g.phase = 'intro';
+    g.introEndsAt = now + readMs;
+    g.deadline = g.introEndsAt;
+  } else {
+    openQuestion(g, now);
+  }
+}
+
+function openQuestion(g: LiveGame, now: number): void {
+  const q = currentQuestion(g)!;
+  g.phase = 'open';
+  g.introEndsAt = null;
+  g.openedAt = now;
+  g.closesAt = now + q.timeLimitSec * 1000;
+  g.deadline = g.closesAt + ANSWER_GRACE_MS;
+}
+
+/** Score everyone for the current question and show the answer. */
+function closeQuestion(g: LiveGame, now: number): void {
+  const q = currentQuestion(g)!;
+  const i = g.questionIndex;
+  const s = g.doc.settings;
+  const { all, correct } = answerKeysOf(q);
+  const counts: Record<string, number> = Object.fromEntries(all.map((k) => [k, 0]));
+  let answered = 0;
+
+  for (const p of g.players.values()) {
+    const a = p.answers.get(i);
+    if (a) {
+      answered++;
+      for (const k of a.keys) counts[k] = (counts[k] ?? 0) + 1;
+    }
+    const fraction = a?.fraction ?? 0;
+    // Warm-up (0-point) questions don't touch streaks.
+    if (q.points > 0) p.streak = fraction === 1 ? p.streak + 1 : 0;
+    let points = a
+      ? scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus, speedWeight: s.speedWeight, fraction, responseMs: a.responseMs })
+      : 0;
+    // Streak bonus: +10% of the question's points per consecutive correct answer after the first, max +50%.
+    if (points > 0 && s.streakBonus && p.streak > 1) points += Math.round(q.points * Math.min(0.5, 0.1 * (p.streak - 1)));
+    if (a) a.points = points;
+    p.score += points;
+    if (a && fraction === 1) {
+      p.correctCount++;
+      p.correctMs += a.responseMs;
+    }
+    p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak };
+  }
+
+  g.reveal = { correct, counts, answered, explanation: q.explanation };
+  g.phase = 'reveal';
+  g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+}
+
+function afterReveal(g: LiveGame, now: number): void {
+  const i = g.questionIndex;
+  if (i >= g.doc.questions.length - 1) return toPodium(g, now);
+  if ((i + 1) % g.doc.settings.leaderboardEvery === 0) {
+    g.phase = 'leaderboard';
+    g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
+  } else {
+    enterQuestion(g, i + 1, now);
+  }
+}
+
+function toPodium(g: LiveGame, now: number): void {
+  g.phase = 'podium';
+  g.deadline = null;
+  g.endedAt = now;
+}
+
+/** End now (host pressed End). Scores so far stand; an open question isn't scored. */
+export function end(g: LiveGame, now: number): void {
+  g.phase = 'ended';
+  g.deadline = null;
+  g.paused = false;
+  g.endedAt ??= now;
+}
+
+/** The host's universal "Next" button. */
+export function next(g: LiveGame, now: number): Result {
+  if (g.paused) return err('paused');
+  g.lastActivity = now;
+  switch (g.phase) {
+    case 'lobby':
+      return start(g, now);
+    case 'intro':
+      openQuestion(g, now);
+      break;
+    case 'open':
+      closeQuestion(g, now);
+      break;
+    case 'reveal':
+      afterReveal(g, now);
+      break;
+    case 'leaderboard':
+      enterQuestion(g, g.questionIndex + 1, now);
+      break;
+    case 'podium':
+      end(g, now);
+      break;
+    case 'ended':
+      return err('wrong_phase');
+  }
+  return { ok: true };
+}
+
+/** Timer fired. Ignored if stale (paused, or the deadline moved). */
+export function onDeadline(g: LiveGame, now: number): boolean {
+  if (g.paused || g.deadline === null || now < g.deadline) return false;
+  if (g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard') {
+    next(g, now);
+    return true;
+  }
+  return false;
+}
+
+/** Pausing freezes the clock: on resume every timestamp shifts by the pause length. */
+export function setPaused(g: LiveGame, paused: boolean, now: number): void {
+  if (paused === g.paused || isOver(g)) return;
+  g.lastActivity = now;
+  if (paused) {
+    g.paused = true;
+    g.pausedAt = now;
+    g.remainingMs = g.deadline === null ? null : Math.max(0, g.deadline - now);
+    g.deadline = null;
+    return;
+  }
+  const delta = now - (g.pausedAt ?? now);
+  if (g.introEndsAt !== null) g.introEndsAt += delta;
+  if (g.openedAt !== null) g.openedAt += delta;
+  if (g.closesAt !== null) g.closesAt += delta;
+  if (g.remainingMs !== null) g.deadline = now + g.remainingMs;
+  g.paused = false;
+  g.pausedAt = null;
+  g.remainingMs = null;
+}
+
+// ------------------------------------------------------------------ answers
+
+const median = (xs: number[]) => {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+
+export function latencyCompMs(p: LivePlayer): number {
+  return Math.min(MAX_LATENCY_COMP_MS, Math.round(median(p.rtts) / 2));
+}
+
+/**
+ * Record a player's answer. The server's clock decides the response time
+ * (minus capped latency compensation); first answer is final.
+ */
+export function submitAnswer(g: LiveGame, playerId: string, questionIndex: number, answer: unknown, now: number): Result {
+  const p = g.players.get(playerId);
+  if (!p) return err('not_in_game');
+  if (g.paused) return err('paused');
+  if (questionIndex !== g.questionIndex) return err('too_late');
+  if (g.phase !== 'open') return err(g.phase === 'intro' ? 'wrong_phase' : 'too_late');
+  if (p.answers.has(questionIndex)) return err('already_answered');
+  if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
+  const q = currentQuestion(g)!;
+  const keys = answerKeysIfValid(q, answer);
+  if (!keys) return err('bad_request');
+  const limitMs = q.timeLimitSec * 1000;
+  const responseMs = Math.min(limitMs, Math.max(0, now - g.openedAt! - latencyCompMs(p)));
+  p.answers.set(questionIndex, { keys, fraction: grade(q, answer), responseMs, points: 0 });
+  g.lastActivity = now;
+  maybeCloseEarly(g, now);
+  return { ok: true };
+}
+
+/** Close the question as soon as every connected player has answered. */
+export function maybeCloseEarly(g: LiveGame, now: number): void {
+  if (g.phase !== 'open' || g.paused) return;
+  const connected = [...g.players.values()].filter((p) => p.connected);
+  if (connected.length > 0 && connected.every((p) => p.answers.has(g.questionIndex))) closeQuestion(g, now);
+}
+
+export function answeredCount(g: LiveGame): number {
+  let n = 0;
+  for (const p of g.players.values()) if (p.answers.has(g.questionIndex)) n++;
+  return n;
+}
+
+/** Score desc, then faster total correct time, then who joined first. */
+export function rankings(g: LiveGame): LivePlayer[] {
+  return [...g.players.values()].sort((a, b) => b.score - a.score || a.correctMs - b.correctMs || a.joinedAt - b.joinedAt);
+}

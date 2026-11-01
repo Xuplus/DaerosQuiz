@@ -12,11 +12,59 @@ export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
   autoConnect: true,
 });
 
-// Persistent player identity for reconnection (used from phase 3).
+// The server measures round-trip time with these pings to credit latency back
+// on answers, so answer them immediately.
+socket.on('srv:ping', (cb) => cb());
+
+/**
+ * Hosts are identified by the session cookie sent on the socket handshake, so
+ * the socket must reconnect after logging in or out to pick up the change.
+ */
+export function reconnectSocket(): void {
+  socket.disconnect();
+  socket.connect();
+}
+
+// ---- server clock: every game state carries serverNow; countdowns use it.
+let clockOffset = 0;
+export function syncClock(serverNow: number): void {
+  clockOffset = serverNow - Date.now();
+}
+export const serverNow = () => Date.now() + clockOffset;
+
+// ---- player identity (no account): a random id per browser, plus the game PIN
+// we're in, so a reload or a dropped connection rejoins with the same score.
 const KEY = 'daerosquiz.clientId';
-export function getClientId(): string | undefined {
-  return localStorage.getItem(KEY) ?? undefined;
+const PIN_KEY = 'daerosquiz.pin';
+
+const storage = {
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string | null) => {
+    try {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    } catch {
+      /* private mode: identity just won't survive a reload */
+    }
+  },
+};
+
+let memoryClientId: string | null = null;
+export function clientId(): string {
+  let id = storage.get(KEY) ?? memoryClientId;
+  if (!id) {
+    id = crypto.randomUUID();
+    storage.set(KEY, id);
+  }
+  memoryClientId = id;
+  return id;
 }
-export function setClientId(id: string): void {
-  localStorage.setItem(KEY, id);
-}
+
+export const savedPin = () => storage.get(PIN_KEY);
+export const setSavedPin = (pin: string | null) => storage.set(PIN_KEY, pin);

@@ -6,6 +6,8 @@ import { LangContext, detectLang, saveLang, useLang, useT, type Lang } from './i
 import { Account } from './pages/Account';
 import { Admin } from './pages/Admin';
 import { Editor } from './pages/Editor';
+import { HostLive } from './pages/HostLive';
+import { Play } from './pages/Play';
 import { HostHome } from './pages/HostHome';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
@@ -39,6 +41,8 @@ export function App() {
               <Route path="/account" element={<RequireUser><Account /></RequireUser>} />
               <Route path="/host" element={<RequireUser><HostHome /></RequireUser>} />
               <Route path="/edit/:id" element={<RequireUser><Editor /></RequireUser>} />
+              <Route path="/host/live/:pin" element={<RequireUser><HostLive /></RequireUser>} />
+              <Route path="/play" element={<Play />} />
               <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

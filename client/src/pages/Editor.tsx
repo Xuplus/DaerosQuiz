@@ -6,6 +6,7 @@ import { playIssues, type Question } from '../../../shared/questionTypes';
 import { api } from '../api';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useT } from '../i18n';
+import { useStartGame } from '../live/useStartGame';
 import { mediaUrl } from '../media';
 import { TYPE_ICON, cloneQuestion, newQuestion } from '../questionTypes';
 import { QuestionEditor } from '../questionTypes/editors';
@@ -36,6 +37,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   const [selected, setSelected] = useState(0);
   const [err, setErr] = useState<FormErr | null>(null);
   const save = useAutosave(quiz.id, quiz.revision);
+  const game = useStartGame();
   const first = useRef(true);
   const dragFrom = useRef<number | null>(null);
 
@@ -111,12 +113,21 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
           <Link to="/host">{t('back_to_quizzes')}</Link>
           <div className="row-actions">
             {quiz.canEdit && <SaveBadge state={save.state} onRetry={() => void save.retry()} onReload={onReload} />}
+            <button
+              className="primary"
+              disabled={game.busy || questions.length === 0 || issueCount > 0 || save.state === 'saving' || save.state === 'dirty'}
+              title={issueCount ? t('quiz_n_issues', { n: issueCount }) : undefined}
+              onClick={() => void game.play(quiz.id)}
+            >
+              ▶ {t('act_play')}
+            </button>
             <button onClick={exportJson}>{t('export_json')}</button>
             <button onClick={() => void duplicateQuiz()}>{t('act_duplicate')}</button>
           </div>
         </div>
         {!quiz.canEdit && <div className="banner info">{t('read_only')}</div>}
         <FormError err={err} />
+        {game.error && <div className="form-error">{game.error}</div>}
         {/* A disabled fieldset makes the whole editor read-only for non-owners. */}
         <fieldset className="plain" disabled={!quiz.canEdit}>
           <input

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { baseFields, commonIssues, type PlayIssue } from './common';
+import { baseFields, commonIssues, publicBase, type PlayIssue, type PublicQuestion } from './common';
 
 // True/False: fixed labels, so no options array — just which answer is right.
 export const trueFalseSchema = z.object({
@@ -20,4 +20,9 @@ export const trueFalse = {
   grade(q: TrueFalseQuestion, answer: boolean): number {
     return answer === q.answer ? 1 : 0;
   },
+  toPublic: (q: TrueFalseQuestion): PublicQuestion => publicBase(q),
+  /** Keys used to tally answers and mark the correct ones at reveal. */
+  keys: (_q: TrueFalseQuestion) => ['true', 'false'],
+  correctKeys: (q: TrueFalseQuestion) => [String(q.answer)],
+  answerKeys: (answer: boolean) => [String(answer)],
 };

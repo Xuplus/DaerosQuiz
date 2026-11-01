@@ -11,7 +11,7 @@ const BASE = normalizeBase(process.env.BASE_PATH);
 const db = openDb();
 const clientDist = path.resolve(__dirname, '../../client/dist');
 const mediaDir = path.join(dataDir(), 'media');
-const { httpServer, io, sweep } = createApp({ base: BASE, clientDist, db, mediaDir });
+const { httpServer, io, games, sweep } = createApp({ base: BASE, clientDist, db, mediaDir });
 
 httpServer.listen(PORT, () => {
   console.log(`Daero's Quiz server listening on :${PORT}${BASE || '/'} (data: ${dataDir()})`);
@@ -26,6 +26,7 @@ function shutdown(signal: string): void {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`${signal} received, shutting down`);
+  games.shutdown();
   io.close(() => {
     db.close();
     process.exit(0);

@@ -406,8 +406,8 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 0 ✅ | **Scaffold** — workspaces, BASE_PATH contract, `/health`, socket hello, `setup.sh`/`redeploy.sh`, Caddy route, webhook entry, dashboard card (`soon`) | `curl elnuevos.es/daerosquiz/health` ok; a push redeploys it |
 | 1 ✅ | **DB + auth** — migrations runner, users/sessions, sign-up/login/logout, `create-admin`, roles middleware, rate limits, minimal admin user page, `npm run backup` | Admin can log in; pending host can be approved |
 | 2 ✅ | **Authoring** — question-type registry with the 3 MVP types, quiz CRUD API, image upload (question + options), editor UI, library, JSON import/export | Host builds and saves a 10-question quiz with images |
-| 3 | **Live engine** — GameManager, PIN, lifecycle state machine, server timing, scoring, redaction, reconnection; unit tests for scoring + state machine | Full game playable in two browser tabs |
-| 4 | **Game UIs** — player phone UI, host control, presenter (QR, chart, leaderboard, podium), i18n | Playtest with real phones |
+| 3 ✅ | **Live engine** — GameManager, PIN, lifecycle state machine, server timing, scoring, redaction, reconnection; unit tests for scoring + state machine | Full game playable in two browser tabs |
+| 4 ◐ | **Game UIs** — player phone UI ✅, host control ✅ (leaderboard, podium, distribution, i18n); still to do: separate presenter view, QR code, sounds/animations | Playtest with real phones |
 | 5 | **Hardening** — load test 200 bots, checkpoint/restore, graceful shutdown, deploy gate, backups, protocol version check | 200 bots, p95 answer-ack < 150 ms; restart mid-game recovers |
 | 6 | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI |
 | 7 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo | Real event with 50 players |

@@ -2,15 +2,15 @@ import { createServer, type Server as HttpServer } from 'http';
 import path from 'path';
 import express from 'express';
 import { Server } from 'socket.io';
-import {
-  PROTOCOL_VERSION,
-  type ClientToServerEvents,
-  type HealthResponse,
-  type ServerToClientEvents,
-} from '../../shared/protocol';
+import { PROTOCOL_VERSION, type HealthResponse } from '../../shared/protocol';
 import { createApi } from './api';
 import { serveMedia } from './api/media';
 import type { DB } from './db';
+import { quizzesRepo } from './db/quizzes';
+import { usersRepo } from './db/users';
+import { sessionsRepo } from './auth/sessions';
+import { GameManager, type IO } from './live/manager';
+import { registerLiveSockets } from './live/sockets';
 
 /**
  * Normalize BASE_PATH: leading slash, no trailing slash; empty = served at the
@@ -32,7 +32,8 @@ export interface AppOptions {
 
 export interface App {
   httpServer: HttpServer;
-  io: Server<ClientToServerEvents, ServerToClientEvents>;
+  io: IO;
+  games: GameManager;
   /** Periodic housekeeping (expired sessions, rate-limit windows). index.ts runs it hourly. */
   sweep: () => void;
 }
@@ -46,10 +47,13 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   app.set('trust proxy', 'loopback');
   const httpServer = createServer(app);
 
-  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+  const io: IO = new Server(httpServer, {
     path: `${BASE}/socket.io`,
     cors: { origin: true },
+    // Socket messages are tiny (answers, host commands); refuse big payloads.
+    maxHttpBufferSize: 64 * 1024,
   });
+  const games = new GameManager(io, db);
 
   // Built client (after `npm run build` in /client), under the base path.
   app.use(BASE || '/', express.static(clientDist));
@@ -58,7 +62,7 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
     const body: HealthResponse = {
       ok: true,
       protocol: PROTOCOL_VERSION,
-      liveGames: 0, // GameManager.count() once the live engine exists (phase 3)
+      liveGames: games.countLive(),
       players: io.engine.clientsCount,
     };
     res.json(body);
@@ -68,6 +72,8 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   const api = createApi({ db, base: BASE, mediaDir });
   app.use(`${BASE}/api`, api.router);
   app.use(`${BASE}/media`, serveMedia(mediaDir));
+
+  const live = registerLiveSockets(io, games, { users: usersRepo(db), sessions: sessionsRepo(db), quizzes: quizzesRepo(db) });
 
   io.on('connection', (socket) => {
     socket.on('hello', ({ protocol }, cb) => {
@@ -84,5 +90,9 @@ export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions):
   if (BASE) app.get(BASE, (_req, res) => res.redirect(`${BASE}/`));
   app.get(`${BASE}/*`, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 
-  return { httpServer, io, sweep: api.sweep };
+  const sweep = () => {
+    api.sweep();
+    live.sweep();
+  };
+  return { httpServer, io, games, sweep };
 }

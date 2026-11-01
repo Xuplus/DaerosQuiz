@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { MeResponse, PublicUser } from '../../shared/api';
 import type { LoginInput } from '../../shared/schemas/auth';
 import { api } from './api';
+import { reconnectSocket } from './socket';
 
 interface AuthState {
   /** undefined while the first /me is in flight; null when logged out. */
@@ -27,13 +28,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (input: LoginInput) => {
     const r = await api<{ user: PublicUser }>('POST', '/auth/login', input);
-    if (r.ok) setUser(r.user);
+    if (r.ok) {
+      setUser(r.user);
+      reconnectSocket(); // so live-game host events see the new session
+    }
     return r;
   }, []);
 
   const logout = useCallback(async () => {
     await api('POST', '/auth/logout');
     setUser(null);
+    reconnectSocket();
   }, []);
 
   return <AuthContext.Provider value={{ user, setUser, login, logout }}>{children}</AuthContext.Provider>;

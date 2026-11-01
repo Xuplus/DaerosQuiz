@@ -44,6 +44,25 @@ export type Option = z.infer<typeof optionSchema>;
 
 export const optionsSchema = z.array(optionSchema).min(MIN_OPTIONS).max(MAX_OPTIONS);
 
+/**
+ * What players see of a question: never which answer is right. `options` is
+ * absent for types with fixed answers (true/false).
+ */
+export interface PublicQuestion {
+  type: string;
+  prompt: string;
+  image: string | null;
+  timeLimitSec: number;
+  points: number;
+  options?: { id: string; text: string; image: string | null }[];
+}
+
+export function publicBase(q: { type: string; prompt: string; image: string | null; timeLimitSec: number; points: number }): PublicQuestion {
+  return { type: q.type, prompt: q.prompt, image: q.image, timeLimitSec: q.timeLimitSec, points: q.points };
+}
+
+export const publicOptions = (options: Option[]) => options.map(({ id, text, image }) => ({ id, text, image }));
+
 /** Why a question can't be played yet. `option` is a 0-based option index. */
 export interface PlayIssue {
   code: 'no_prompt' | 'empty_option' | 'need_one_correct' | 'need_correct';

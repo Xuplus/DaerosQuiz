@@ -1,0 +1,203 @@
+import type { Socket } from 'socket.io';
+import { isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
+import { playIssues } from '../../../shared/questionTypes';
+import type { QuizzesRepo } from '../db/quizzes';
+import type { User, UsersRepo } from '../db/users';
+import { RateLimiter } from '../auth/rateLimit';
+import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
+import { end, findByClientId, join, next, removePlayer, setConnected, setPaused, start, submitAnswer, type LiveGame } from './engine';
+import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
+import { hostView, publicView, selfView } from './views';
+
+type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+/** Live games a (non-admin) host may run at once. */
+const MAX_GAMES_PER_HOST = 3;
+
+/** Real client IP: Caddy (on loopback) puts it in X-Forwarded-For. */
+function clientIp(socket: S): string {
+  const addr = socket.handshake.address;
+  const xff = socket.handshake.headers['x-forwarded-for'];
+  const loopback = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  return loopback && typeof xff === 'string' ? xff.split(',')[0].trim() : addr;
+}
+
+export function registerLiveSockets(
+  io: IO,
+  manager: GameManager,
+  deps: { users: UsersRepo; sessions: SessionsRepo; quizzes: QuizzesRepo },
+): { sweep: () => void } {
+  const { users, sessions, quizzes } = deps;
+  const joinsByIp = new RateLimiter(30, 60_000);
+
+  // Hosts are identified by the same session cookie as the REST API. The
+  // client reconnects its socket after logging in/out so this stays current.
+  io.use((socket, nextMw) => {
+    const token = parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE];
+    const s = token ? sessions.lookup(token) : undefined;
+    if (s) socket.data.userId = s.userId;
+    nextMw();
+  });
+
+  const hostUser = (socket: S): User | undefined => {
+    const u = socket.data.userId ? users.findById(socket.data.userId) : undefined;
+    return u && u.status === 'active' && !u.mustChangePassword ? u : undefined;
+  };
+  const canHost = (u: User, g: LiveGame) => g.hostId === u.id || u.role === 'admin';
+
+  function attachHost(socket: S, g: LiveGame): void {
+    if (socket.data.hostPin && socket.data.hostPin !== g.pin) socket.leave(hostsRoom(socket.data.hostPin));
+    socket.data.hostPin = g.pin;
+    socket.join(hostsRoom(g.pin));
+    socket.emit('host:state', hostView(g, Date.now()));
+  }
+
+  function bindPlayer(socket: S, g: LiveGame, playerId: string): void {
+    const p = g.players.get(playerId)!;
+    p.socketId = socket.id;
+    socket.data.pin = g.pin;
+    socket.data.playerId = playerId;
+    socket.join(playersRoom(g.pin));
+    socket.emit('game:state', publicView(g, Date.now()));
+    socket.emit('game:you', selfView(g, p));
+  }
+
+  io.on('connection', (socket: S) => {
+    /** Run `fn` with this socket's hosted game, if the user may control it. */
+    const withHostGame = (fn: (g: LiveGame) => void, cb?: (r: Ack) => void) => {
+      const u = hostUser(socket);
+      const g = socket.data.hostPin ? manager.get(socket.data.hostPin) : undefined;
+      if (!u) return cb?.({ ok: false, error: 'unauthorized' });
+      if (!g) return cb?.({ ok: false, error: 'game_not_found' });
+      if (!canHost(u, g)) return cb?.({ ok: false, error: 'forbidden' });
+      fn(g);
+    };
+    const playerGame = () => {
+      const g = socket.data.pin ? manager.get(socket.data.pin) : undefined;
+      return g && socket.data.playerId && g.players.has(socket.data.playerId) ? g : undefined;
+    };
+
+    // ---------------------------------------------------------------- hosts
+
+    socket.on('host:open', ({ quizId }, cb) => {
+      if (typeof cb !== 'function') return;
+      const u = hostUser(socket);
+      if (!u) return cb({ ok: false, error: 'unauthorized' });
+      const quiz = typeof quizId === 'number' ? quizzes.get(quizId) : undefined;
+      if (!quiz) return cb({ ok: false, error: 'quiz_not_found' });
+      const issues = quiz.doc.questions.map((q, i) => ({ question: i, issues: playIssues(q) })).filter((x) => x.issues.length);
+      if (quiz.doc.questions.length === 0 || issues.length) return cb({ ok: false, error: 'quiz_not_ready', issues });
+      if (u.role !== 'admin' && manager.countForHost(u.id) >= MAX_GAMES_PER_HOST) return cb({ ok: false, error: 'too_many_games' });
+      const g = manager.create(quiz.id, u.id, quiz.doc);
+      attachHost(socket, g);
+      cb({ ok: true, pin: g.pin });
+    });
+
+    socket.on('host:attach', ({ pin }, cb) => {
+      if (typeof cb !== 'function') return;
+      const u = hostUser(socket);
+      if (!u) return cb({ ok: false, error: 'unauthorized' });
+      const g = typeof pin === 'string' ? manager.get(pin) : undefined;
+      if (!g) return cb({ ok: false, error: 'game_not_found' });
+      if (!canHost(u, g)) return cb({ ok: false, error: 'forbidden' });
+      attachHost(socket, g);
+      cb({ ok: true });
+    });
+
+    socket.on('host:start', (cb) => withHostGame((g) => cb?.(manager.mutate(g, (now) => start(g, now))), cb));
+    socket.on('host:next', (cb) => withHostGame((g) => cb?.(manager.mutate(g, (now) => next(g, now))), cb));
+    socket.on('host:pause', (req) => withHostGame((g) => manager.mutate(g, (now) => setPaused(g, !!req?.paused, now))));
+    socket.on('host:lock', (req) =>
+      withHostGame((g) =>
+        manager.mutate(g, () => {
+          g.locked = !!req?.locked;
+        }),
+      ),
+    );
+
+    socket.on('host:kick', (req) =>
+      withHostGame((g) => {
+        const p = typeof req?.playerId === 'string' ? g.players.get(req.playerId) : undefined;
+        if (!p) return;
+        const ps = p.socketId ? io.sockets.sockets.get(p.socketId) : undefined;
+        if (ps) {
+          ps.emit('game:kicked');
+          ps.leave(playersRoom(g.pin));
+          ps.data.pin = ps.data.playerId = undefined;
+        }
+        manager.mutate(g, (now) => removePlayer(g, p.id, now, true));
+      }),
+    );
+
+    socket.on('host:end', () =>
+      withHostGame((g) => {
+        const started = g.startedAt !== null;
+        manager.mutate(g, (now) => end(g, now));
+        // A game ended from the lobby has nothing to show; drop it right away.
+        if (!started) manager.remove(g);
+      }),
+    );
+
+    // -------------------------------------------------------------- players
+
+    socket.on('player:join', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const { pin, name, clientId } = req ?? {};
+      if (typeof pin !== 'string' || !isPin(pin) || typeof name !== 'string' || typeof clientId !== 'string' || !isClientId(clientId)) {
+        return cb({ ok: false, error: 'bad_request' });
+      }
+      if (!joinsByIp.take(clientIp(socket))) return cb({ ok: false, error: 'rate_limited' });
+      const g = manager.get(pin);
+      if (!g) return cb({ ok: false, error: 'game_not_found' });
+      const r = manager.mutate(g, (now) => join(g, { clientId, name, now }));
+      if (!r.ok) return cb(r);
+      bindPlayer(socket, g, r.player.id);
+      cb({ ok: true, playerId: r.player.id });
+    });
+
+    socket.on('player:rejoin', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const { pin, clientId } = req ?? {};
+      if (typeof pin !== 'string' || typeof clientId !== 'string') return cb({ ok: false, error: 'bad_request' });
+      const g = manager.get(pin);
+      if (!g) return cb({ ok: false, error: 'game_not_found' });
+      if (g.banned.has(clientId)) return cb({ ok: false, error: 'kicked' });
+      const p = findByClientId(g, clientId);
+      if (!p) return cb({ ok: false, error: 'not_in_game' });
+      manager.mutate(g, (now) => {
+        setConnected(g, p.id, true, now);
+        g.lastActivity = now;
+      });
+      bindPlayer(socket, g, p.id);
+      cb({ ok: true, playerId: p.id });
+    });
+
+    socket.on('player:answer', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const g = playerGame();
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      if (typeof req?.questionIndex !== 'number') return cb({ ok: false, error: 'bad_request' });
+      const playerId = socket.data.playerId!;
+      const r = manager.mutate(g, (now) => submitAnswer(g, playerId, req.questionIndex, req.answer, now));
+      cb(r);
+      const p = g.players.get(playerId);
+      if (r.ok && p) manager.sendSelf(g, p);
+    });
+
+    socket.on('player:leave', () => {
+      const g = playerGame();
+      if (g) manager.mutate(g, (now) => removePlayer(g, socket.data.playerId!, now, false));
+      if (socket.data.pin) socket.leave(playersRoom(socket.data.pin));
+      socket.data.pin = socket.data.playerId = undefined;
+    });
+
+    socket.on('disconnect', () => {
+      const g = playerGame();
+      const p = g?.players.get(socket.data.playerId!);
+      // Only if this socket is still the player's current one (not an older tab).
+      if (g && p && p.socketId === socket.id) manager.mutate(g, (now) => setConnected(g, p.id, false, now));
+    });
+  });
+
+  return { sweep: () => joinsByIp.sweep() };
+}
