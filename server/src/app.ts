@@ -1,0 +1,76 @@
+import { createServer, type Server as HttpServer } from 'http';
+import path from 'path';
+import express from 'express';
+import { Server } from 'socket.io';
+import {
+  PROTOCOL_VERSION,
+  type ClientToServerEvents,
+  type HealthResponse,
+  type ServerToClientEvents,
+} from '../../shared/protocol';
+
+/**
+ * Normalize BASE_PATH: leading slash, no trailing slash; empty = served at the
+ * root. See the platform contract in CLAUDE.md — never hard-code the prefix.
+ */
+export function normalizeBase(raw: string | undefined): string {
+  let b = raw || '';
+  if (b && !b.startsWith('/')) b = '/' + b;
+  return b.replace(/\/+$/, '');
+}
+
+export interface AppOptions {
+  base: string;
+  clientDist: string;
+}
+
+export interface App {
+  httpServer: HttpServer;
+  io: Server<ClientToServerEvents, ServerToClientEvents>;
+}
+
+/** Build the HTTP + Socket.IO server without listening (index.ts listens; tests use a random port). */
+export function createApp({ base: BASE, clientDist }: AppOptions): App {
+  const app = express();
+  app.disable('x-powered-by');
+  const httpServer = createServer(app);
+
+  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+    path: `${BASE}/socket.io`,
+    cors: { origin: true },
+  });
+
+  // Built client (after `npm run build` in /client), under the base path.
+  app.use(BASE || '/', express.static(clientDist));
+
+  app.get(`${BASE}/health`, (_req, res) => {
+    const body: HealthResponse = {
+      ok: true,
+      protocol: PROTOCOL_VERSION,
+      liveGames: 0, // GameManager.count() once the live engine exists (phase 3)
+      players: io.engine.clientsCount,
+    };
+    res.json(body);
+  });
+
+  // REST API lives under {BASE}/api (auth, quizzes, admin from phase 1). Unknown
+  // API routes are a JSON 404, never the SPA's index.html.
+  app.use(`${BASE}/api`, (_req, res) => res.status(404).json({ ok: false, error: 'not_found' }));
+
+  io.on('connection', (socket) => {
+    socket.on('hello', ({ protocol }, cb) => {
+      if (typeof cb !== 'function') return;
+      if (protocol !== PROTOCOL_VERSION) {
+        return cb({ ok: false, error: 'protocol_mismatch', protocol: PROTOCOL_VERSION });
+      }
+      cb({ ok: true, protocol: PROTOCOL_VERSION, serverTime: Date.now() });
+    });
+  });
+
+  // SPA fallback (after API/static routes). Redirect the bare base path to its
+  // trailing-slash form so relative asset URLs resolve correctly.
+  if (BASE) app.get(BASE, (_req, res) => res.redirect(`${BASE}/`));
+  app.get(`${BASE}/*`, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+
+  return { httpServer, io };
+}

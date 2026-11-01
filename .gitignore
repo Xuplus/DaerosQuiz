@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-ssr/
+*.log
+*.local
+.DS_Store
+.vite
+.env
+*.tsbuildinfo
+vite.config.ts.timestamp-*

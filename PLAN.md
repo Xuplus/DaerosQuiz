@@ -1,0 +1,518 @@
+# Daero's Quiz — Build Plan
+
+A realtime, server-hosted quiz game for **elnuevos.es**. Registered **hosts**
+author quizzes and open live games; **players** join from their phones with just
+a name and a game PIN, answer against the clock, and compete for the top of the
+leaderboard. Target: **≥ 50 simultaneous players per game** (we design and
+load-test for 200 so 50 has comfortable headroom).
+
+This is the second realtime game on the platform. It follows the Impostor repo's
+`PLATFORM.md` contract and layout, but it differs in one important way:
+**it needs persistence** (accounts and quizzes), so it is the first game with a
+database.
+
+---
+
+## 0. Platform slot
+
+| Property      | Value          | Notes                                                       |
+| ------------- | -------------- | ----------------------------------------------------------- |
+| URL path      | `/daerosquiz`  | No apostrophe in URLs; display name is "Daero's Quiz"       |
+| Port          | `3002`         | Next free port in the PLATFORM.md registry                  |
+| pm2 name      | `daerosquiz`   |                                                             |
+| Data dir      | `~/.local/share/daerosquiz/` | SQLite DB, backups, media. **Outside the repo** — the webhook runs `git reset --hard` |
+
+Integration touch-points (done in phase 7, card can go in as `soon` earlier):
+
+- `ElNuevos/deploy/Caddyfile` → `handle /daerosquiz* { reverse_proxy localhost:3002 }`
+- `ElNuevos/src/games.ts` → new entry (`🧠`, players `1–50+`, EN/ES name + tagline)
+- `ElNuevos/deploy/webhook/deploy.config.json` → `"<owner>/DaerosQuiz"` running `deploy/redeploy.sh`
+- `Impostor/PLATFORM.md` §6 registry → add the row
+
+---
+
+## 1. Stack
+
+Same as Impostor wherever possible, so the two repos feel like siblings.
+
+| Layer        | Choice                                     | Why                                                                 |
+| ------------ | ------------------------------------------ | ------------------------------------------------------------------- |
+| Language     | TypeScript everywhere (`shared/` `server/` `client/` workspaces) | One source of truth for protocol + question schemas |
+| Realtime     | Socket.IO                                  | Rooms, reconnection, acks — same as Impostor                        |
+| HTTP         | Express                                    | REST API for auth + authoring; static client; health                |
+| Validation   | **zod**, schemas in `shared/`              | Same schema validates the editor form, the REST body, and the DB payload |
+| Database     | **SQLite** via `better-sqlite3`            | Single file, zero ops, synchronous & fast, trivially backed up. Plenty for this scale |
+| Migrations   | Plain numbered `.sql` files + a tiny runner | No ORM lock-in; easy to read                                        |
+| Passwords    | Node's built-in `crypto.scrypt`            | No extra native dependency                                          |
+| Client       | Vite + React + **React Router**            | Unlike Impostor, this has real pages (editor, admin, presenter)     |
+| Runtime      | **Node 22 or 24 LTS**                      | Node 20 (what Impostor's `setup.sh` installs) went EOL April 2026   |
+
+**Why REST *and* sockets?** Authoring is ordinary CRUD — request/response, cacheable,
+easy to test — so it goes over REST. Only the **live game** uses Socket.IO. That
+keeps the realtime surface small and the editor simple.
+
+```
+┌──────────────────────── Node process :3002 (pm2 "daerosquiz") ────────────────────────┐
+│  Express  ── /daerosquiz/            static SPA (player, host, editor, admin)           │
+│           ── /daerosquiz/api/*       REST: auth, quizzes, users (admin), reports        │
+│           ── /daerosquiz/health      { ok, liveGames, players }                         │
+│  Socket.IO── /daerosquiz/socket.io   live games only                                    │
+│                                                                                          │
+│  GameManager (in memory: Map<pin, LiveGame>) ──checkpoint──►  SQLite (~/.local/share)   │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. Roles & authentication
+
+| Role       | How they get in                         | Can do                                                        |
+| ---------- | --------------------------------------- | ------------------------------------------------------------- |
+| **Player** | Name + PIN. No account.                 | Join an open game, answer, see own score/rank                 |
+| **Host**   | Email + password sign-up, then log in   | CRUD **own** quizzes, open/run games, view own game reports   |
+| **Admin**  | Bootstrapped from the CLI (`npm run create-admin`) | Everything: all users (approve, disable, reset password, change role), all quizzes, all games, kill a live game |
+
+Design points:
+
+- **Sessions:** random 32-byte token in an `httpOnly; Secure; SameSite=Lax`
+  cookie named `dq_sid`, **`Path=/daerosquiz`** so it never collides with other
+  games on the domain. Store only a SHA-256 of the token in the `sessions` table.
+  Sliding 30-day expiry.
+- **Socket auth:** the Socket.IO handshake carries the same cookie (same origin);
+  the server resolves it to a user once at connect. Host-only events check
+  `socket.data.user` **and** that the user owns the game (or is admin).
+- **CSRF:** SameSite=Lax + the API only accepts `application/json` bodies
+  (image uploads: a raw `image/*` body) + a custom `X-DQ` header on mutations.
+  No forms posting cross-site.
+- **Sign-up policy (decided):** anyone can sign up; the account starts
+  `pending` and can't log in until an admin approves it. (Open / invite-code
+  policies can be added later as an `app_settings` toggle.)
+- **Password reset (decided):** admin-reset only — no SMTP. The admin sets a
+  temporary password and shares it; the user must change it on next login.
+  Email-based reset is a later add-on.
+- **Rate limits:** login/sign-up per IP and per email (in-memory token bucket is
+  enough on one process). Join-game per IP (stops bot floods into a lobby).
+- **Admin bootstrap:** `npm run create-admin -- --email x` prompts for a password
+  on the VPS. No default credentials ever ship in the repo.
+
+---
+
+## 3. Data model (SQLite)
+
+```sql
+users        (id, email UNIQUE, display_name, password_hash, role 'admin'|'host',
+              status 'pending'|'active'|'disabled', must_change_pw, created_at, last_login_at)
+sessions     (token_hash PK, user_id, expires_at, created_at, user_agent)
+
+quizzes      (id, owner_id, title, description, language 'en'|'es', settings_json,
+              visibility DEFAULT 'public', created_at, updated_at, deleted_at)
+questions    (id, quiz_id, position, type, schema_version, payload_json,
+              time_limit_sec, points, created_at, updated_at)
+media        (id, owner_id, path, mime, bytes, width, height, created_at)       -- MVP
+
+games        (id, quiz_id, host_id, pin, quiz_snapshot_json, settings_json,
+              started_at, ended_at, player_count)
+game_players (game_id, player_key, name, final_score, final_rank)
+game_answers (game_id, question_index, player_key, answer_json, correct, points, response_ms)
+live_checkpoints (game_id PK, snapshot_json, updated_at)
+app_settings (key PK, value_json)                                              -- signup policy etc.
+audit_log    (id, actor_id, action, target_type, target_id, detail_json, at)   -- admin actions
+```
+
+Key decisions:
+
+- **Questions are a discriminated union stored as JSON** (`type` + `payload_json`
+  + `schema_version`). Adding a question type never needs a migration — only a
+  new zod schema and a version bump if the shape changes (with an upgrader
+  function per version). This is the main extensibility lever (§5).
+- **A game snapshots the quiz** at start (`quiz_snapshot_json`). Editing or
+  deleting a quiz never corrupts a running game or past reports.
+- **Soft delete** quizzes (`deleted_at`) so admin can restore.
+- **Public library (decided):** for now every quiz is visible to every host, who
+  can play or duplicate it (only the owner or admin can edit). The `visibility`
+  column exists from day one, defaulting to `'public'`, so a public/private
+  toggle later is a UI change, not a migration.
+- **Media (decided: in MVP):** images on questions *and* on answer options.
+  Files live in `~/.local/share/daerosquiz/media/` under random names; the
+  `media` row tracks owner and size for quotas. The **browser resizes before
+  upload** (canvas → max 1600 px, WebP/JPEG) so the server needs no native image
+  library; the server checks magic bytes, size and type (jpg/png/webp/gif only,
+  no SVG) and serves with `nosniff`.
+- **Answers are buffered in memory** and flushed in one transaction at each
+  reveal — never one synchronous write per answer.
+
+---
+
+## 4. Questions & scoring
+
+### MVP question types
+
+| `type`        | Player UI                         | Correctness                                      |
+| ------------- | --------------------------------- | ------------------------------------------------ |
+| `true_false`  | Two big buttons                   | One correct                                      |
+| `single`      | 2–6 option tiles                  | Exactly one correct                              |
+| `multi`       | 2–6 toggle tiles + **Submit**     | ≥1 correct; scored all-or-nothing or partial     |
+
+Common fields on every question: `prompt`, optional `image`, `timeLimitSec`
+(5–240), `points` (0, or 100–2000; 0 = unscored/warm-up), `speedBonus` on/off,
+optional `explanation` shown at reveal. Each option has `text` and/or `image`
+(at least one; both allowed — e.g. a photo with a caption) plus `correct`.
+`true_false` options are fixed labels but the question can still carry an image.
+Option tiles with images render as a 2×2 grid on phones; the presenter shows
+them larger.
+Option order can be **shuffled per player** (stops copying the neighbour's screen;
+the tile colour/shape follows the option, not the position).
+
+### Scoring formula
+
+Let `P` = question points, `T` = time limit, `t` = the player's response time,
+`w` = speed weight (quiz setting, default **0.5**).
+
+```
+fraction  = 1 (correct) | 0 (wrong) | partial (multi, see below)
+speedMult = speedBonus ? 1 - w * clamp(t / T, 0, 1) : 1
+points    = round(P * fraction * speedMult) + streakBonus
+```
+
+- With `w = 0.5`, an instant correct answer gets 100% of `P`, a last-second one 50%.
+  `w = 0` disables speed entirely; `w = 1` makes speed everything.
+- **Multi partial credit:** `fraction = max(0, (correctPicked − wrongPicked) / totalCorrect)`.
+  Author picks `all_or_nothing` (default) or `partial` per question.
+- **Streak bonus** (quiz setting, off by default): `+10% of P` per consecutive
+  correct answer, capped at `+50%`.
+- **Tie-break** on the final board: lower total response time wins.
+- The scoring function lives in `shared/` as a **pure function** with unit tests,
+  so the editor can preview "what would a 3-second answer score?"
+
+### Timing and fairness
+
+Speed scoring is only fair if time is measured fairly. Rules:
+
+1. **Read phase:** the question text is shown for a short intro (default 3 s,
+   configurable) *before* options unlock. Reading speed isn't measured.
+2. **The server owns the clock.** At unlock, the server records `openedAt` and
+   sends `closesAt`. Clients only render a countdown.
+3. `t = receivedAt − openedAt − latencyComp`, where `latencyComp` = half the
+   player's rolling median RTT (measured by a 5 s app-level ping), **capped at
+   250 ms**. Clients never report their own time.
+4. Answers arriving after `closesAt + 300 ms` grace are rejected.
+5. **First answer is final** (no changing). Simplest and fairest with speed
+   scoring. `multi` commits on Submit.
+6. The question closes early when every connected player has answered.
+
+---
+
+## 5. Extensibility architecture
+
+The design goal: **adding a question type, a game mode, or a power-up touches
+one folder, not the engine.**
+
+### Question-type registry
+
+Each type is a module implementing one interface, split across shared/server/client:
+
+```ts
+// shared/questionTypes/<type>/index.ts
+interface QuestionTypeDef<Payload, Answer> {
+  type: string;
+  schemaVersion: number;
+  payloadSchema: ZodType<Payload>;         // authoring + DB validation
+  answerSchema: ZodType<Answer>;           // what a player may send
+  upgrade?(old: unknown, fromVersion: number): Payload;
+  publicView(p: Payload, seed: number): unknown;   // redacted: NO correctness
+  grade(p: Payload, a: Answer): { fraction: number }; // pure, unit-tested
+  revealView(p: Payload, tally: Tally): unknown;    // correct answer + distribution
+}
+
+// client/src/questionTypes/<type>/
+//   Editor.tsx      — authoring form
+//   PlayerInput.tsx — what the phone shows
+//   Presenter.tsx   — what the big screen shows (+ reveal chart)
+```
+
+The engine only calls these methods; it never switches on `type`. A new type is
+"write one module + register it".
+
+### Game-mode hooks
+
+The live engine exposes a small pipeline so modes and modifiers plug in:
+
+```ts
+interface GameModeDef {
+  id: 'classic' | 'teams' | 'survival' | ...;
+  onJoin?(game, player): void;
+  scoreModifiers?: ScoreModifier[];        // e.g. streak, double-points, wager
+  afterReveal?(game): void;                // e.g. eliminate in survival
+  leaderboard(game): LeaderboardView;      // e.g. team totals
+}
+type ScoreModifier = (ctx: ScoreCtx, points: number) => number;
+```
+
+Classic mode = no hooks. Streak bonus is the first `ScoreModifier`; power-ups and
+wagers later become more modifiers.
+
+### Protocol versioning
+
+`shared/protocol.ts` exports `PROTOCOL_VERSION`. The client sends it on connect;
+a mismatch (stale tab after a deploy) gets "please reload" instead of weird bugs.
+
+---
+
+## 6. Live game engine
+
+### Lifecycle
+
+```
+            hostOpen(quizId)
+                  │
+               LOBBY ── players join with name + PIN; host sees list, can kick
+                  │ hostStart
+     ┌──────► INTRO (question text, options hidden, ~3 s)
+     │            │ auto
+     │          OPEN (options live, timer running; ends at timeout or all answered)
+     │            │ auto
+     │         REVEAL (correct answer, distribution chart, each player's +points)
+     │            │ hostNext (or auto after N s in auto-advance mode)
+     │       LEADERBOARD (top 5 on screen; each phone shows own rank & gap to next)
+     └────────────┘ hostNext, while questions remain
+                  │ last question
+               PODIUM (top 3 reveal) → ENDED (results persisted, PIN released)
+```
+
+Plus a `paused` flag the host can toggle at any phase, and `hostSkip` / `hostEnd`.
+
+- **PIN:** 6 random digits, unique among live games, reserved until the game ends.
+  Join link + **QR code** on the presenter screen: `elnuevos.es/daerosquiz/?pin=123456`
+  (mirrors Impostor's `?room=CODE` invites).
+- **Host ≠ server.** The game runs on the server; the host's device is just a
+  remote control. If it disconnects, the game **auto-pauses at the next phase
+  boundary** (or keeps going in auto-advance mode). The host can resume from any
+  device they're logged into.
+- **Presenter vs control:** the host can open the **presenter view** (big screen
+  /projector, read-only, shows question + chart + leaderboard) and the **control
+  view** (phone: next/pause/skip, answer counter, player list) on separate devices.
+  Both are authenticated host sockets.
+- **Players:** `clientId` in localStorage (like Impostor). On reconnect they keep
+  their score and, if they already answered the current question, their answer.
+  Names are trimmed, length-capped, de-duplicated within the game (`Ana`, `Ana 2`),
+  and host-kickable/renameable.
+- **Late join:** allowed by default (starts at 0 points); host setting to lock
+  the lobby once started.
+
+### Messaging budget (why 50+ is safe)
+
+Impostor broadcasts a full per-player view on every state change. That's fine for
+10 players, **not** for 50 players answering within 2 seconds (50 answers × 50
+personal views = 2 500 emits). Daero's Quiz uses three channels instead:
+
+| Event                    | To                    | When                                      |
+| ------------------------ | --------------------- | ----------------------------------------- |
+| `game:state`             | room broadcast (1 emit) | Phase changes only. Identical for all players, already redacted |
+| `game:you`               | each player           | Join/rejoin, after reveal (own points, rank, streak) |
+| `answer:ack`             | that player           | On answer ("locked in")                   |
+| `host:tally`             | host sockets          | Answer count + per-option counts, **throttled to 4 Hz** |
+
+Per question with 50 players ≈ 1 + 50 acks + 50 personal + ~40 tallies ≈ 150
+small messages. Per-option tallies are shown to the host only, never to players
+while the question is open.
+
+### Restart safety (important — this platform auto-deploys)
+
+A `git push` triggers the webhook → `redeploy.sh` → pm2 restart. Without care,
+**pushing a fix would kill every live quiz.** Three layers:
+
+1. **Checkpoint:** on every phase transition, write the live game snapshot to
+   `live_checkpoints` (one row upsert, tiny). On boot, restore games updated in the
+   last 2 h into `paused`; players auto-reconnect via Socket.IO + `clientId`.
+2. **Graceful shutdown:** on `SIGINT`/`SIGTERM`, checkpoint all games, emit
+   "server updating, hang on" to everyone, then exit.
+3. **Deploy gate:** `redeploy.sh` polls `/health` and waits (up to ~10 min,
+   inside the webhook's 15-min run timeout) while `liveGames > 0`; `FORCE=1`
+   skips the wait.
+
+---
+
+## 7. Authoring (host UI)
+
+- **My quizzes** list: create, duplicate, delete, search; last-played date.
+- **Library:** every host's quizzes, searchable; play or duplicate-to-mine.
+- **Editor:** left rail of question cards (drag to reorder), main pane edits the
+  selected question with the type's `Editor.tsx`. Autosave (debounced PUT) with a
+  "saved" indicator; validation errors inline from the shared zod schema.
+- **Quiz settings:** language, speed weight, streak bonus, read-phase length,
+  auto-advance, shuffle options, lock lobby on start, show leaderboard every N
+  questions.
+- **Preview:** play the quiz alone in a phone-sized frame; shows the score a given
+  response time would earn.
+- **Import/export JSON** in the MVP (cheap, and doubles as backup + the format
+  for CSV/AI import later).
+- **Reports:** per past game — final board, per-question % correct and average
+  time, hardest question, CSV export.
+
+## 8. Admin UI
+
+- Users: list/search, approve pending, disable, reset password, promote/demote.
+- Quizzes: all quizzes across users, view/edit/restore, transfer ownership.
+- Live games: list with player counts, peek at presenter view, end game.
+- Settings: sign-up policy, invite codes, max players per game, max games per host.
+- Every admin mutation writes an `audit_log` row.
+
+---
+
+## 9. Project structure
+
+```
+DaerosQuiz/
+├─ shared/
+│  ├─ protocol.ts            # socket events + PROTOCOL_VERSION
+│  ├─ api.ts                 # REST request/response types
+│  ├─ schemas/               # zod: user, quiz, settings
+│  ├─ scoring.ts             # pure scoring + modifiers (+ tests)
+│  └─ questionTypes/         # registry + true_false/ single/ multi/
+├─ server/src/
+│  ├─ index.ts               # BASE_PATH contract, Express + Socket.IO wiring
+│  ├─ db/                    # connection, migrations/*.sql, repositories
+│  ├─ auth/                  # scrypt, sessions, middleware, rate limit
+│  ├─ api/                   # auth.ts, quizzes.ts, games.ts, admin.ts
+│  └─ live/                  # GameManager, state machine, timing, views (redaction), checkpoint
+├─ client/src/
+│  ├─ socket.ts api.ts i18n.ts
+│  ├─ pages/                 # Join, Play, Login, Signup, MyQuizzes, Editor,
+│  │                         # HostControl, Presenter, Reports, Admin/*
+│  └─ questionTypes/         # Editor / PlayerInput / Presenter per type
+├─ scripts/
+│  ├─ create-admin.ts
+│  └─ loadtest.ts            # N socket.io-client bots join + answer randomly
+└─ deploy/
+   ├─ setup.sh               # first-time: Node, build, data dir, pm2
+   ├─ redeploy.sh            # webhook: install, migrate, build, wait-for-idle, restart
+   └─ backup.sh              # nightly sqlite3 .backup, keep 14 days (cron, deploy user)
+```
+
+Conventions carried over from Impostor: server-authoritative; every outbound
+payload goes through a redaction view (**correctness never leaves the server
+before REVEAL**); shared header bar (🏠 home link → `/`, title, language switch,
+Leave); EN/ES i18n auto-detected.
+
+---
+
+## 10. Roadmap
+
+Each phase ends with something deployable. Deploy early — phase 0 goes live
+behind a `soon` card so the platform plumbing is proven before features pile up.
+
+| # | Phase | Done when |
+|---|-------|-----------|
+| 0 | **Scaffold** — workspaces, BASE_PATH contract, `/health`, socket hello, `setup.sh`/`redeploy.sh`, Caddy route, webhook entry, dashboard card (`soon`) | `curl elnuevos.es/daerosquiz/health` ok; a push redeploys it |
+| 1 | **DB + auth** — migrations runner, users/sessions, sign-up/login/logout, `create-admin`, roles middleware, rate limits | Admin can log in; pending host can be approved |
+| 2 | **Authoring** — question-type registry with the 3 MVP types, quiz CRUD API, image upload (question + options), editor UI, library, JSON import/export | Host builds and saves a 10-question quiz with images |
+| 3 | **Live engine** — GameManager, PIN, lifecycle state machine, server timing, scoring, redaction, reconnection; unit tests for scoring + state machine | Full game playable in two browser tabs |
+| 4 | **Game UIs** — player phone UI, host control, presenter (QR, chart, leaderboard, podium), i18n | Playtest with real phones |
+| 5 | **Hardening** — load test 200 bots, checkpoint/restore, graceful shutdown, deploy gate, backups, protocol version check | 200 bots, p95 answer-ack < 150 ms; restart mid-game recovers |
+| 6 | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI |
+| 7 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo | Real event with 50 players |
+| 8+ | Expansions from §13 | — |
+
+---
+
+## 11. Risks & mitigations
+
+| Risk | Impact | Mitigation |
+|------|--------|-----------|
+| **Auto-deploy restarts kill live games** | High — a push mid-event ends the quiz for everyone | Checkpoint + graceful shutdown + deploy gate (§6) |
+| **Answer storm** (50+ answers in ~1 s) causes broadcast amplification | Lag, unfair speed scores | Delta channels, host tally throttled, no per-answer DB writes (§6); load test in phase 5 |
+| **Unfair speed scoring** from latency / slow phones | Players feel cheated | Server clock, read phase, capped RTT compensation, "first answer final" (§4) |
+| **Answer leakage** (devtools reveal correct option) | Cheating | `publicView` redaction; correctness only in REVEAL payload; tests asserting no `correct` field in OPEN state |
+| **Data loss** — first stateful game on the box | Hosts lose quizzes | DB outside repo, nightly `.backup` with rotation, JSON export; document restore |
+| **Native module install** (`better-sqlite3`) breaks under `redeploy.sh`'s clean `npm install` | Failed deploy | Use a Node LTS with prebuilt binaries; verify once on the VPS; `build-essential` as fallback; avoid other native deps (scrypt is built in) |
+| **Node 20 is EOL** | Security patches stop | Install Node 22/24 LTS; Impostor's `setup.sh` should move too |
+| **Account security** — credential stuffing, weak admin | Takeover of every quiz | scrypt, rate limits, admin created on CLI only, httpOnly path-scoped cookie, audit log |
+| **Sign-up spam / abuse** of an open sign-up | Junk accounts, offensive public quizzes | Pending-approval default; quizzes private by default; per-host limits |
+| **Offensive player names** on a projector | Embarrassing at events | Length cap, basic blocklist, host kick/rename, optional "names need approval" |
+| **Lobby flooding** by bots/joins | Game unusable | Per-IP join rate limit, max players per game, lobby lock |
+| **Venue Wi-Fi / mobile sleep** drops sockets | Missed questions | Socket.IO reconnection + clientId rejoin restores state; answers accepted on reconnect within the window |
+| **Shared VPS resources** with Impostor | One game slows the other | Separate pm2 processes; memory cap on pm2 (`max_memory_restart`); watch `/health` |
+| **GDPR** — storing host emails & player names (Spain) | Legal exposure | Privacy note on sign-up, account self-delete, purge game player names after N days (setting) |
+| **Media uploads** (MVP): disk fill, malicious files, slow loads on venue Wi-Fi | Outage / XSS / laggy questions | Per-host quotas, client-side resize, magic-byte allow-list jpg/png/webp/gif (no SVG), random filenames, `nosniff`, long cache headers; **preload the next question's images during LEADERBOARD** so they don't eat answer time |
+| **Everything public** in the library | A host's quiz is copied or seen before an event | Accepted for now; `visibility` column ready for a private flag |
+| **Scope creep** — the feature list in §13 is long | Never ships | Phases 0–7 are the MVP; everything else waits behind the registry/hook interfaces |
+
+### Settled decisions (2026-11-01)
+
+1. **Sign-up:** open sign-up, accounts need admin approval.
+2. **Password reset:** admin-reset only; no SMTP for now.
+3. **Images:** in the MVP, on questions and on answer options (text and/or image per option).
+4. **Answer changing:** first answer is final.
+5. **Library:** all quizzes public to all hosts for now; public/private flag later.
+
+---
+
+## 12. Testing strategy
+
+- **Unit (server/shared):** scoring for each type and modifier; state-machine
+  transitions; redaction (no `correct` in any player payload before REVEAL);
+  question-schema upgrade functions.
+- **API tests:** auth flows, ownership checks (host A can't touch host B's quiz),
+  admin overrides.
+- **Load test** (`scripts/loadtest.ts`): N bots join, answer with random delay,
+  measure ack latency and server CPU/RAM. Run at 50, 100, 200.
+- **Chaos:** kill the process mid-question → restore from checkpoint; drop a
+  player's network → rejoin keeps score.
+
+---
+
+## 13. Ideas to expand it
+
+### More question types (each = one registry module)
+
+- **Type the answer** — free text with accepted answers; normalize case, accents
+  and whitespace (big deal in Spanish: "corazon" = "corazón"), optional fuzzy
+  match (Levenshtein ≤ 1–2).
+- **Closest number** — slider or numeric input; points scale with distance from
+  the true value (great for "how many…?" / "what year…?").
+- **Order it** — drag items into sequence; partial credit per correct position.
+- **Match pairs** — connect left column to right column.
+- **Pin on image** — tap a map/photo; points by distance to the target.
+- **Poll / opinion** — no correct answer, no points; shows live results or a
+  word cloud. Great icebreakers.
+- **Majority wins** — points for picking what most players picked (pure social fun).
+- **Audio / video clip** — "name that tune" with start/end times on a clip.
+- **Player-sourced questions** — in the lobby, players answer prompts about
+  themselves ("most likely to…", "who wrote this fact?"); the game generates
+  questions from them. Very ElNuevos — echoes Impostor's player-supplied words.
+
+### Game modes (hooks)
+
+- **Teams** — auto-balance or pick a team on join; team score = average (so team
+  size doesn't decide the winner).
+- **Survival / elimination** — wrong answer eliminates; last one standing.
+- **Lightning round** — a block of 5-second questions with double points.
+- **Self-paced / homework** — quiz stays open for a period; players go at their
+  own speed; leaderboard at the end. Reuses persistence.
+- **Wager** — before the final question, players bet part of their score.
+
+### Fun mechanics
+
+- **Power-ups** (limited uses per game, as score modifiers): 50/50, double points,
+  extra time, "shield" for streaks.
+- **Golden question** — a hidden ×2 question revealed only after answering.
+- **Streak flames** and comeback bonus for players in the bottom half.
+- **Emoji reactions** from phones float over the presenter screen between questions.
+- **Podium animation**, sound effects and lobby music (presenter only, mutable).
+- **Personal end-of-game card**: "fastest answer", "longest streak", "most
+  improved" — shareable image.
+- **Spectator/TV mode** — anyone with the link watches the presenter view.
+
+### Authoring & platform
+
+- **AI question generation** — "give me 10 questions about the Roman Empire, in
+  Spanish, medium difficulty" → drafts the host edits. Uses the Claude API
+  server-side behind a per-host quota (cost + key management are the risks).
+- **CSV / spreadsheet import**; import from the JSON format already in the MVP.
+- **Question bank** — reuse questions across quizzes; tag and search.
+- **Co-hosts** — share a quiz for editing with another host.
+- **Public library** of quizzes with duplicate-to-mine.
+- **Analytics across games** — which questions are consistently too hard/easy.
+- **Shared ElNuevos accounts** — if more games ever need logins, lift auth into a
+  small shared service; keep the session/role layer behind an interface now so
+  that move is possible.
