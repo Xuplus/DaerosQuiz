@@ -4,6 +4,7 @@ import type { HostGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
 import { ChoiceTile, Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader, choicesOf } from '../live/components';
+import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
 import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
@@ -76,7 +77,7 @@ export function Present() {
     e.currentTarget.blur();
     fn();
   };
-  const over = g.phase === 'podium' || g.phase === 'ended';
+  const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
   return (
     <div className={`present phase-${g.phase}`}>
@@ -98,8 +99,8 @@ export function Present() {
         </span>
       </header>
 
-      {/* Keyed by phase + question so each step replays its entry animation. */}
-      <main className="present-stage" key={`${g.phase}-${g.questionIndex}`}>
+      {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
+      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}`}>
         <Stage g={g} />
       </main>
 
@@ -194,6 +195,16 @@ function Stage({ g }: { g: HostGameState }) {
     );
   }
 
+  const award = g.phase === 'awards' ? g.awards?.[g.awardIndex] : undefined;
+  if (award) {
+    return (
+      <div className="present-award">
+        <p className="hint">{t('award_n_of', { n: g.awardIndex + 1, total: g.awardCount })}</p>
+        <AwardCard award={award} />
+      </div>
+    );
+  }
+
   // Podium (staged reveal + confetti), then "ended" shows the same results at rest.
   const board = g.leaderboard ?? [];
   const staged = g.phase === 'podium';
@@ -206,6 +217,11 @@ function Stage({ g }: { g: HostGameState }) {
           <Leaderboard entries={board.slice(3)} />
         </div>
       )}
+      {g.phase === 'ended' && g.awards && g.awards.length > 0 && (
+        <div className="present-award-list">
+          <AwardList awards={g.awards} />
+        </div>
+      )}
       {staged && <Confetti delayMs={PODIUM_WINNER_MS} />}
     </div>
   );
@@ -213,21 +229,22 @@ function Stage({ g }: { g: HostGameState }) {
 
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
 function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
-  const prev = useRef<{ phase: string; q: number; players: number } | null>(null);
+  const prev = useRef<{ phase: string; q: number; award: number; players: number } | null>(null);
   const fanfare = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!g) return;
     const p = prev.current;
-    prev.current = { phase: g.phase, q: g.questionIndex, players: g.playerCount };
+    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount };
     if (!p) return; // nothing plays for the state we arrive in
     if (g.phase === 'lobby' && g.playerCount > p.players) sfx.join();
-    if (p.phase === g.phase && p.q === g.questionIndex) return;
+    if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
     if (g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
     else if (g.phase === 'reveal') sfx.reveal();
     else if (g.phase === 'leaderboard') sfx.leaderboard();
     else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
+    else if (g.phase === 'awards') sfx.reveal();
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
 

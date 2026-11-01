@@ -3,6 +3,7 @@ import type { Server } from 'socket.io';
 import { REACTIONS, REACTION_COOLDOWN_MS, type ClientToServerEvents, type ReactionBatch, type ServerToClientEvents } from '../../../shared/protocol';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
+import { awardsRepo } from '../db/awards';
 import { saveResults } from '../db/results';
 import { checkpointsRepo, fromSnapshot } from './checkpoint';
 import { createGame, end, isOver, onDeadline, rankings, reactionsAllowed, restoreAfterRestart, type LiveGame, type LivePlayer } from './engine';
@@ -36,7 +37,7 @@ const CHECKPOINT_MS = 2000;
 const REACTION_BATCH_MS = 500;
 
 /** What, if changed by a mutation, means everyone must hear about it right away. */
-const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.paused}`;
+const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.awardIndex}|${g.paused}`;
 
 /**
  * Owns the in-memory games: PINs, timers, broadcasting and persistence. All
@@ -112,7 +113,8 @@ export class GameManager {
     let pin: string;
     do pin = String(randomInt(100000, 1000000));
     while (this.games.has(pin));
-    const g = createGame({ pin, quizId, hostId, doc, now: this.now(), maxPlayers });
+    // Awards as an admin set them up right now; later edits don't touch this game.
+    const g = createGame({ pin, quizId, hostId, doc, now: this.now(), maxPlayers, awards: awardsRepo(this.db).styles() });
     this.games.set(pin, g);
     return g;
   }

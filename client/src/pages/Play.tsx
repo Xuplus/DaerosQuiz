@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { ChoiceTile, CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { useWakeLock } from '../live/useWakeLock';
 import { clientId, savedPin, setSavedPin, socket, syncClock } from '../socket';
@@ -129,19 +130,39 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       );
 
     case 'podium':
+    case 'awards':
     case 'ended':
-      return (
-        <section className="card center">
-          <h2>{t('live_final')}</h2>
-          {game.leaderboard && <Podium entries={game.leaderboard} />}
-          <p className="big-number">#{me.rank}</p>
-          <p>{t('n_points', { n: me.score })}</p>
-          <Link className="button" to="/" onClick={() => setSavedPin(null)}>
-            {t('back_home')}
-          </Link>
-        </section>
-      );
+      return <FinalScreen game={game} me={me} />;
   }
+}
+
+/** Podium, then each award as the big screen shows it, with the player's own card throughout. */
+function FinalScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+  const t = useT();
+  const awards = game.awards ?? [];
+  const current = game.phase === 'awards' ? awards[game.awardIndex] : undefined;
+  return (
+    <section className="card center final-screen">
+      <h2>{t('live_final')}</h2>
+      {game.phase === 'podium' && game.leaderboard && <Podium entries={game.leaderboard} />}
+      {current && (
+        <div className="award-now" key={current.id}>
+          <p className="hint">{t('award_n_of', { n: game.awardIndex + 1, total: game.awardCount })}</p>
+          <AwardCard award={current} mine={current.playerId === me.playerId} />
+        </div>
+      )}
+      {me.card ? <PersonalCard me={me} card={me.card} awards={awards} /> : <p className="big-number">#{me.rank}</p>}
+      {game.phase === 'ended' && awards.length > 0 && (
+        <>
+          <h3>{t('awards_title')}</h3>
+          <AwardList awards={awards} highlight={me.playerId} />
+        </>
+      )}
+      <Link className="button" to="/" onClick={() => setSavedPin(null)}>
+        {t('back_home')}
+      </Link>
+    </section>
+  );
 }
 
 function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {

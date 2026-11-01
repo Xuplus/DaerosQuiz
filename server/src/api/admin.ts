@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from 'express';
+import { AWARDS_BY_ID, awardStyleSchema } from '../../../shared/awards';
 import type {
   AuditEntry,
+  AwardsResponse,
   AuditResponse,
   LiveGameSummary,
   LiveGamesResponse,
@@ -13,6 +15,8 @@ import type {
 import { setRoleSchema, setStatusSchema } from '../../../shared/schemas/auth';
 import { appSettingsSchema, transferQuizSchema } from '../../../shared/schemas/settings';
 import type { DB } from '../db';
+import { awardsRepo } from '../db/awards';
+import type { MediaRepo } from '../db/media';
 import type { QuizzesRepo } from '../db/quizzes';
 import type { SettingsRepo } from '../db/settings';
 import { audit, toPublic, type User, type UsersRepo } from '../db/users';
@@ -35,8 +39,10 @@ export function adminRoutes(deps: {
   quizzes: QuizzesRepo;
   settings: SettingsRepo;
   games: GameManager;
+  media: MediaRepo;
 }) {
-  const { db, users, sessions, quizzes, settings, games } = deps;
+  const { db, users, sessions, quizzes, settings, games, media } = deps;
+  const awards = awardsRepo(db);
   const r = Router();
   r.use(requireUser(), requireAdmin);
 
@@ -192,6 +198,36 @@ export function adminRoutes(deps: {
     }
     const out: SettingsResponse = { ok: true, settings: settings.get() };
     res.json(out);
+  });
+
+  // ----------------------------------------------------------------- awards
+  // The catalog is in code (shared/awards.ts); this only stores changes to it.
+  // Running games keep the awards they opened with.
+
+  const awardsOut = (res: Response) => {
+    const out: AwardsResponse = { ok: true, awards: awards.styles() };
+    res.json(out);
+  };
+
+  r.get('/awards', (_req, res) => awardsOut(res));
+
+  r.put('/awards/:id', (req, res) => {
+    const id = String(req.params.id);
+    if (!AWARDS_BY_ID.has(id)) return fail(res, 404, 'not_found');
+    const body = parseBody(awardStyleSchema, req, res);
+    if (!body) return;
+    if (body.image && media.missing([body.image]).length) return fail(res, 400, 'bad_request', ['image']);
+    awards.set(id, body);
+    audit(db, req.user!.id, 'settings.award', undefined, { award: id, enabled: body.enabled });
+    awardsOut(res);
+  });
+
+  r.delete('/awards/:id', (req, res) => {
+    const id = String(req.params.id);
+    if (!AWARDS_BY_ID.has(id)) return fail(res, 404, 'not_found');
+    awards.reset(id);
+    audit(db, req.user!.id, 'settings.award_reset', undefined, { award: id });
+    awardsOut(res);
   });
 
   // -------------------------------------------------------------- audit log

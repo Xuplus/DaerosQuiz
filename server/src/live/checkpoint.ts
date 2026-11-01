@@ -4,7 +4,7 @@
 // players rejoin with their clientId, keeping name and score.
 import { quizDocSchema } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
-import { MAX_PLAYERS, type LiveAnswer, type LiveGame, type LivePlayer } from './engine';
+import { MAX_PLAYERS, defaultAwardStyles, type LiveAnswer, type LiveGame, type LivePlayer } from './engine';
 
 /** Bump when the snapshot shape changes; older snapshots are then dropped, not misread. */
 const SNAPSHOT_VERSION = 1;
@@ -43,7 +43,10 @@ export function fromSnapshot(json: string): LiveGame | null {
     // Added after version 1 shipped: older snapshots lack it.
     maxPlayers: rest.maxPlayers ?? MAX_PLAYERS,
     reactionsOn: rest.reactionsOn ?? true,
-    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, connected: false, socketId: null, answers: new Map(p.answers) }])),
+    awardStyles: rest.awardStyles ?? defaultAwardStyles(),
+    awards: rest.awards ?? [],
+    awardIndex: rest.awardIndex ?? -1,
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: new Map(p.answers) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };

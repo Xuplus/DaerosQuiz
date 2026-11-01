@@ -2,8 +2,9 @@
 // takes `now` and mutates the game, so it's unit-testable with a fake clock.
 // GameManager owns the timers and sockets; this file owns the rules.
 //
-// lobby → (intro → open → reveal → [leaderboard])×N → podium → ended
+// lobby → (intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
 import { randomBytes } from 'crypto';
+import { AWARDS, defaultStyle, type AwardStyle, type GameAward } from '../../../shared/awards';
 import {
   NAME_MAX,
   cleanName,
@@ -17,6 +18,7 @@ import { answerKeysIfValid, answerKeysOf, grade, type Question } from '../../../
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { scoreAnswer } from '../../../shared/scoring';
+import { pickAwards } from './awards';
 
 /** Late answers within this window after the deadline still count (network jitter). */
 export const ANSWER_GRACE_MS = 300;
@@ -55,6 +57,10 @@ export interface LivePlayer {
   lastResult: QuestionResult | null;
   /** Below the median score when the current question started (comeback bonus). */
   comeback: boolean;
+  /** Rank after each question closed, by question index (null = not in the game yet). */
+  ranks: (number | null)[];
+  /** Questions that closed while connected but unanswered. */
+  idle: number;
 }
 
 export interface LiveGame {
@@ -76,6 +82,12 @@ export interface LiveGame {
   maxPlayers: number;
   /** Host switch for emoji reactions. */
   reactionsOn: boolean;
+  /** The enabled awards as configured when the game opened. */
+  awardStyles: AwardStyle[];
+  /** Picked at the podium, presented one by one in the awards phase. */
+  awards: GameAward[];
+  /** The award on screen (awards phase); -1 before. */
+  awardIndex: number;
   /** -1 in the lobby. */
   questionIndex: number;
   introEndsAt: number | null;
@@ -99,7 +111,18 @@ export interface LiveGame {
 export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; error: LiveErrorCode };
 const err = (error: LiveErrorCode) => ({ ok: false as const, error });
 
-export function createGame(o: { pin: string; quizId: number; hostId: number; doc: QuizDoc; now: number; maxPlayers?: number }): LiveGame {
+/** Every award that is on by default, with its default name and emoji. */
+export const defaultAwardStyles = (): AwardStyle[] => AWARDS.map(defaultStyle).filter((s) => s.enabled);
+
+export function createGame(o: {
+  pin: string;
+  quizId: number;
+  hostId: number;
+  doc: QuizDoc;
+  now: number;
+  maxPlayers?: number;
+  awards?: AwardStyle[];
+}): LiveGame {
   return {
     pin: o.pin,
     quizId: o.quizId,
@@ -114,6 +137,9 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
     locked: false,
     maxPlayers: Math.min(o.maxPlayers ?? MAX_PLAYERS, MAX_PLAYERS),
     reactionsOn: true,
+    awardStyles: (o.awards ?? defaultAwardStyles()).filter((s) => s.enabled),
+    awards: [],
+    awardIndex: -1,
     questionIndex: -1,
     introEndsAt: null,
     openedAt: null,
@@ -132,10 +158,10 @@ export function createGame(o: { pin: string; quizId: number; hostId: number; doc
 }
 
 export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.questions[g.questionIndex];
-export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'ended';
+export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
 /** Reactions only between questions: never while one is on screen (no distraction, no load during the answer storm). */
-const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium']);
+const REACTION_PHASES = new Set<GamePhase>(['lobby', 'reveal', 'leaderboard', 'podium', 'awards']);
 export const reactionsAllowed = (g: LiveGame) => g.reactionsOn && REACTION_PHASES.has(g.phase);
 
 // ------------------------------------------------------------------ players
@@ -187,6 +213,8 @@ export function join(
     answers: new Map(),
     lastResult: null,
     comeback: false,
+    ranks: [],
+    idle: 0,
   };
   g.players.set(player.id, player);
   g.lastActivity = o.now;
@@ -306,8 +334,14 @@ function closeQuestion(g: LiveGame, now: number): void {
       p.correctCount++;
       p.correctMs += a.responseMs;
     }
+    if (!a && p.connected) p.idle++;
     p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus };
   }
+  // Rank history, for the awards (comeback kid, rollercoaster…).
+  rankings(g).forEach((p, r) => {
+    while (p.ranks.length < i) p.ranks.push(null);
+    p.ranks[i] = r + 1;
+  });
 
   g.reveal = { correct, counts, answered, explanation: q.explanation };
   g.phase = 'reveal';
@@ -329,6 +363,16 @@ function toPodium(g: LiveGame, now: number): void {
   g.phase = 'podium';
   g.deadline = null;
   g.endedAt = now;
+  g.awards = pickAwards(g, rankings(g));
+  g.awardIndex = -1;
+}
+
+/** Podium → each award in turn → ended (straight to ended when nobody won one). */
+function nextAward(g: LiveGame, now: number): void {
+  if (g.awardIndex >= g.awards.length - 1) return end(g, now);
+  g.phase = 'awards';
+  g.awardIndex++;
+  g.deadline = g.doc.settings.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }
 
 /** End now (host pressed End). Scores so far stand; an open question isn't scored. */
@@ -360,7 +404,8 @@ export function next(g: LiveGame, now: number): Result {
       enterQuestion(g, g.questionIndex + 1, now);
       break;
     case 'podium':
-      end(g, now);
+    case 'awards':
+      nextAward(g, now);
       break;
     case 'ended':
       return err('wrong_phase');
@@ -371,7 +416,7 @@ export function next(g: LiveGame, now: number): Result {
 /** Timer fired. Ignored if stale (paused, or the deadline moved). */
 export function onDeadline(g: LiveGame, now: number): boolean {
   if (g.paused || g.deadline === null || now < g.deadline) return false;
-  if (g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard') {
+  if (g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards') {
     next(g, now);
     return true;
   }

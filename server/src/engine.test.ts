@@ -127,7 +127,13 @@ test('full flow: intro → open → answers → reveal → leaderboard/next → 
   assert.deepEqual(rankings(g).map((p) => p.name), ['Bob', 'Ana']);
   const top = publicView(g, 40_000).leaderboard![0];
   assert.deepEqual([top.name, top.rank, top.prevRank, top.gained], ['Bob', 1, 2, 1000], 'Bob overtook Ana on the last question');
-  assert.ok(next(g, 41_000).ok);
+  // Then each award in turn (Next per award), then ended.
+  assert.ok(g.awards.length > 0);
+  for (let i = 0; i < g.awards.length; i++) {
+    assert.ok(next(g, 41_000 + i).ok);
+    assert.deepEqual([g.phase, g.awardIndex], ['awards', i]);
+  }
+  assert.ok(next(g, 50_000).ok);
   assert.equal(g.phase, 'ended');
 });
 

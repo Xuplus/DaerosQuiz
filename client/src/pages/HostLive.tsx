@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { ChoiceTile, Countdown, Leaderboard, Podium, QuestionHeader, choicesOf } from '../live/components';
+import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
@@ -48,12 +49,14 @@ export function HostLive() {
       case 'leaderboard':
         return t('live_next_question');
       case 'podium':
-        return t('live_close_game');
+        return g.awardCount ? t('live_show_awards') : t('live_close_game');
+      case 'awards':
+        return g.awardIndex >= g.awardCount - 1 ? t('live_close_game') : t('live_next_award');
       default:
         return '';
     }
   };
-  const over = g.phase === 'podium' || g.phase === 'ended';
+  const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
   const copyLink = () => {
     void navigator.clipboard?.writeText(joinUrl(g.pin)).then(() => {
       setCopied(true);
@@ -245,9 +248,17 @@ function HostStage({ g }: { g: HostGameState }) {
     );
   }
 
+  const award = g.phase === 'awards' ? g.awards?.[g.awardIndex] : undefined;
   return (
     <div className="center">
       <h2>{t('live_final')}</h2>
+      {award && (
+        <>
+          <p className="hint">{t('award_n_of', { n: g.awardIndex + 1, total: g.awardCount })}</p>
+          <AwardCard award={award} />
+        </>
+      )}
+      {g.phase === 'podium' && g.awardCount > 0 && <p className="hint">{t('live_awards_next', { n: g.awardCount })}</p>}
       <Podium entries={g.leaderboard ?? []} />
       <Leaderboard entries={(g.leaderboard ?? []).slice(3)} />
     </div>

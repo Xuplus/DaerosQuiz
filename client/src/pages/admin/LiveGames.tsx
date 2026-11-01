@@ -55,7 +55,7 @@ export function AdminLiveGames() {
       ) : (
         <ul className="user-list">
           {games.map((g) => {
-            const over = g.phase === 'podium' || g.phase === 'ended';
+            const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
             return (
               <li key={g.pin}>
                 <div className="user-line">

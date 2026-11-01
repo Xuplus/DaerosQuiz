@@ -472,6 +472,59 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
   to { opacity: 0; transform: translate(var(--dx, 0), -70vh) scale(1); }
 }
 
+/* End-of-game awards (live/Awards.tsx) and the admin Awards page */
+.award-art { display: inline-flex; align-items: center; justify-content: center; font-size: 56px; line-height: 1; width: 1.6em; height: 1.6em; flex: none; }
+.award-art img { width: 100%; height: 100%; object-fit: cover; border-radius: 16%; }
+.award-art.small { font-size: 22px; }
+.award-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 16px; border-radius: 16px; background: var(--bg); text-align: center; animation: pop-in 0.5s both; }
+.award-card.mine { outline: 3px solid var(--accent); }
+.award-name { margin: 6px 0 0; font-size: 24px; }
+.award-desc { margin: 0; color: var(--muted); }
+.award-winner { margin: 8px 0 0; font-size: 28px; font-weight: 800; animation: pop-in 0.5s 0.6s both; }
+.award-value { margin: 0; color: var(--accent); font-weight: 700; animation: fade-up 0.4s 0.9s both; }
+.award-mine { margin: 4px 0 0; font-weight: 700; color: var(--ok); }
+.award-now { width: 100%; margin: 8px 0 14px; }
+.award-list { list-style: none; padding: 0; margin: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.award-list li { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'art name value' 'art winner value'; align-items: center; column-gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--bg); }
+.award-list li.me { outline: 2px solid var(--accent); }
+.award-list .award-art { grid-area: art; font-size: 24px; }
+.award-list-name { grid-area: name; font-weight: 700; }
+.award-list-winner { grid-area: winner; color: var(--muted); font-size: 14px; }
+.award-list-value { grid-area: value; color: var(--accent); font-size: 14px; white-space: nowrap; }
+.final-screen h3 { margin: 16px 0 6px; }
+.personal-card { width: 100%; margin: 10px 0; padding: 14px; border-radius: 14px; background: linear-gradient(160deg, rgba(180, 108, 255, 0.18), var(--bg)); animation: fade-up 0.4s both; }
+.pc-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.pc-rank { font-size: 36px; font-weight: 800; }
+.pc-name { flex: 1; text-align: left; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-score { font-weight: 700; color: var(--accent); }
+.pc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.pc-stat { display: flex; flex-direction: column; padding: 8px; border-radius: 10px; background: var(--card); }
+.pc-value { font-size: 22px; font-weight: 800; }
+.pc-label { font-size: 12px; color: var(--muted); }
+.present-award { display: flex; flex-direction: column; align-items: center; gap: 2vh; width: 100%; max-width: 900px; }
+.present .award-card { width: 100%; padding: 5vh 3vw; background: var(--card); }
+.present .award-card .award-art { font-size: clamp(80px, 14vh, 180px); }
+.present .award-name { font-size: clamp(32px, 5.5vh, 64px); }
+.present .award-desc { font-size: clamp(18px, 2.8vh, 32px); }
+.present .award-winner { font-size: clamp(40px, 8vh, 96px); margin-top: 3vh; }
+.present .award-value { font-size: clamp(20px, 3.5vh, 40px); }
+.present-award-list { width: 100%; max-width: 900px; }
+.present-award-list .award-list { display: grid; grid-template-columns: 1fr 1fr; }
+.present-award-list .award-list li { background: var(--card); font-size: clamp(16px, 2.2vh, 26px); }
+.present-award-list .award-art { font-size: clamp(24px, 4vh, 48px); }
+.award-admin { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.award-admin > li { padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+.award-admin > li.off { opacity: 0.6; }
+.award-admin-row { display: flex; align-items: center; gap: 12px; }
+.award-admin-row .tag { margin-left: 6px; }
+.award-admin-edit { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.award-admin-look { display: flex; gap: 16px; align-items: flex-start; }
+.emoji-input { width: 6em; font-size: 20px; text-align: center; }
+@media (max-width: 560px) {
+  .award-admin-row { flex-wrap: wrap; }
+  .present-award-list .award-list { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

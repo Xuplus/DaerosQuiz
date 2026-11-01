@@ -2,9 +2,10 @@
 // here first. Bump PROTOCOL_VERSION whenever an event's shape changes, so a
 // stale browser tab (open across a deploy) is told to reload instead of
 // sending messages the new server no longer understands.
+import type { ShownAward } from './awards';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export interface HelloRequest {
   protocol: number;
@@ -17,11 +18,12 @@ export type HelloResponse =
 // ---------------------------------------------------------------- live games
 
 /**
- * lobby → (intro → open → reveal → [leaderboard])×N → podium → ended.
+ * lobby → (intro → open → reveal → [leaderboard])×N → podium → [awards] → ended.
  * intro = question shown, answers hidden (reading isn't timed); open = timer
- * running; reveal = correct answer + distribution; podium = final results.
+ * running; reveal = correct answer + distribution; podium = final results;
+ * awards = one end-of-game award at a time (skipped when nobody won one).
  */
-export type GamePhase = 'lobby' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'ended';
+export type GamePhase = 'lobby' | 'intro' | 'open' | 'reveal' | 'leaderboard' | 'podium' | 'awards' | 'ended';
 
 export interface LeaderboardEntry {
   playerId: string;
@@ -77,6 +79,11 @@ export interface PublicGameState {
   leaderboard: LeaderboardEntry[] | null;
   /** Whether players may send emoji reactions right now (host setting + phase). */
   reactions: boolean;
+  /** Awards revealed so far (awards phase), all of them once ended; null before. */
+  awards: ShownAward[] | null;
+  /** The award on screen in the awards phase. */
+  awardIndex: number;
+  awardCount: number;
   serverNow: number;
 }
 
@@ -107,6 +114,19 @@ export interface PlayerSelf {
   lastResult: QuestionResult | null;
   /** The player ranked just above me, for "x points behind Ana". */
   ahead: { name: string; gap: number } | null;
+  /** My end-of-game numbers (podium onwards). */
+  card: PlayerCard | null;
+}
+
+/** The personal card on a player's phone at the end (rank and score are in PlayerSelf). */
+export interface PlayerCard {
+  correct: number;
+  /** Scored questions the player was in the game for. */
+  questions: number;
+  bestStreak: number;
+  /** Fastest fully-correct answer. */
+  fastestMs: number | null;
+  avgMs: number | null;
 }
 
 export interface HostPlayer {
@@ -177,7 +197,7 @@ export interface ClientToServerEvents {
   'host:open': (req: { quizId: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
   'host:attach': (req: { pin: string }, cb: (res: Ack) => void) => void;
   'host:start': (cb: (res: Ack) => void) => void;
-  /** Universal "advance": intro→open, open→reveal (close early), reveal→next, … podium→ended. */
+  /** Universal "advance": intro→open, open→reveal (close early), reveal→next, … podium→awards→ended. */
   'host:next': (cb: (res: Ack) => void) => void;
   'host:pause': (req: { paused: boolean }) => void;
   'host:lock': (req: { locked: boolean }) => void;

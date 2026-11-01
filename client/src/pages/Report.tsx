@@ -4,6 +4,7 @@ import type { GameReport, QuestionReport } from '../../../shared/api';
 import { api } from '../api';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useLang, useT } from '../i18n';
+import { AwardList } from '../live/Awards';
 import { mediaUrl } from '../media';
 
 const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
@@ -31,7 +32,7 @@ export function Report() {
     );
   }
 
-  const { game, questions, players } = report;
+  const { game, questions, players, awards } = report;
   const secs = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toLocaleString(lang, { maximumFractionDigits: 1 })} s`);
   const when = new Date(game.startedAt ?? game.endedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
   const minutes = game.startedAt ? Math.max(1, Math.round((game.endedAt - game.startedAt) / 60_000)) : null;
@@ -144,6 +145,13 @@ export function Report() {
           </div>
         )}
       </section>
+
+      {awards.length > 0 && (
+        <section className="card">
+          <h3>{t('awards_title')}</h3>
+          <AwardList awards={awards} />
+        </section>
+      )}
 
       <section className="card">
         <h3>{t('report_questions')}</h3>

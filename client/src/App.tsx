@@ -6,6 +6,7 @@ import { LangContext, detectLang, saveLang, useLang, useT, type Lang } from './i
 import { Account } from './pages/Account';
 import { Admin } from './pages/Admin';
 import { AdminAudit } from './pages/admin/Audit';
+import { AdminAwards } from './pages/admin/Awards';
 import { AdminLiveGames } from './pages/admin/LiveGames';
 import { AdminQuizzes } from './pages/admin/Quizzes';
 import { AdminSettings } from './pages/admin/Settings';
@@ -64,6 +65,7 @@ export function App() {
                 <Route index element={<AdminUsers />} />
                 <Route path="quizzes" element={<AdminQuizzes />} />
                 <Route path="games" element={<AdminLiveGames />} />
+                <Route path="awards" element={<AdminAwards />} />
                 <Route path="settings" element={<AdminSettings />} />
                 <Route path="audit" element={<AdminAudit />} />
               </Route>

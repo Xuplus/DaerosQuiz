@@ -1,4 +1,5 @@
 import type { GameReport, GameSummary, PlayerReport, QuestionReport } from '../../../shared/api';
+import type { GameAward } from '../../../shared/awards';
 import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { rankings, type LiveGame } from '../live/engine';
@@ -20,10 +21,10 @@ export function saveResults(db: DB, g: LiveGame): number {
     const played = questionsPlayed(g);
     const info = db
       .prepare(
-        `INSERT INTO games (quiz_id, host_id, pin, title, quiz_snapshot_json, started_at, ended_at, player_count, questions_played)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO games (quiz_id, host_id, pin, title, quiz_snapshot_json, started_at, ended_at, player_count, questions_played, awards_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(g.quizId, g.hostId, g.pin, g.title, JSON.stringify(g.doc), g.startedAt, g.endedAt ?? Date.now(), g.players.size, played);
+      .run(g.quizId, g.hostId, g.pin, g.title, JSON.stringify(g.doc), g.startedAt, g.endedAt ?? Date.now(), g.players.size, played, JSON.stringify(g.awards));
     const gameId = Number(info.lastInsertRowid);
     const player = db.prepare(
       'INSERT INTO game_players (game_id, player_key, name, final_score, final_rank, correct_count) VALUES (?, ?, ?, ?, ?, ?)',
@@ -108,8 +109,9 @@ export function resultsRepo(db: DB) {
     report(id: number): GameReport | undefined {
       const game = this.summary(id);
       if (!game) return undefined;
-      const { quiz_snapshot_json } = db.prepare('SELECT quiz_snapshot_json FROM games WHERE id = ?').get(id) as {
+      const { quiz_snapshot_json, awards_json } = db.prepare('SELECT quiz_snapshot_json, awards_json FROM games WHERE id = ?').get(id) as {
         quiz_snapshot_json: string;
+        awards_json: string | null;
       };
       const doc = JSON.parse(quiz_snapshot_json) as QuizDoc;
       const answers = db
@@ -156,7 +158,9 @@ export function resultsRepo(db: DB) {
           avgResponseMs: avg(mine.map((a) => a.response_ms)),
         };
       });
-      return { game, questions, players: playerReports };
+      const names = new Map(players.map((p) => [p.player_key, p.name]));
+      const awards = (JSON.parse(awards_json ?? '[]') as GameAward[]).map((a) => ({ ...a, winner: names.get(a.playerId) ?? '' }));
+      return { game, questions, players: playerReports, awards };
     },
 
     /** Every answer, one row per player × question, for the CSV export. */

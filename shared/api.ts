@@ -1,5 +1,6 @@
 // REST API types shared by client and server. Validation schemas live in
 // shared/schemas; these are the response shapes.
+import type { AwardStyle, ShownAward } from './awards';
 import type { QuestionType } from './questionTypes';
 import type { GamePhase } from './protocol';
 import type { QuizDoc } from './schemas/quiz';
@@ -58,6 +59,8 @@ export type ResetPasswordResponse = ApiResult<{ tempPassword: string }>;
 /** Public: who may sign up, and how long player names are kept (for the privacy page). */
 export type SignupPolicyResponse = ApiResult<{ policy: SignupPolicy; nameRetentionDays: number }>;
 export type SettingsResponse = ApiResult<{ settings: AppSettings }>;
+/** GET/PUT /admin/awards: every award with its current look. */
+export type AwardsResponse = ApiResult<{ awards: AwardStyle[] }>;
 
 /** A row in "My quizzes" / the library. */
 export interface QuizSummary {
@@ -178,6 +181,8 @@ export interface GameReport {
   game: GameSummary;
   questions: QuestionReport[];
   players: PlayerReport[];
+  /** Awards given at the end (empty for games before phase 9 or ended early). */
+  awards: ShownAward[];
 }
 export type GameReportResponse = ApiResult<{ report: GameReport }>;
 

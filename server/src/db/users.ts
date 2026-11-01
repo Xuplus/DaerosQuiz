@@ -133,19 +133,25 @@ export function audit(
  * Delete an account and what only it owns, in one transaction. Its quizzes go
  * (questions cascade; past games keep their snapshot, sessions cascade, audit
  * and game rows lose the link). Its images that another host's quiz still uses
- * move to that host; the rest are returned as refs for the caller to delete.
+ * move to that host, and those an award shows move to another admin; the rest
+ * are returned as refs for the caller to delete.
  */
 export function deleteAccount(db: DB, userId: number): string[] {
   return db.transaction(() => {
     const media = db.prepare('SELECT id, ext FROM media WHERE owner_id = ?').all(userId) as { id: string; ext: string }[];
     db.prepare('DELETE FROM quizzes WHERE owner_id = ?').run(userId);
     const usedBy = db.prepare('SELECT q.owner_id FROM questions s JOIN quizzes q ON q.id = s.quiz_id WHERE s.data_json LIKE ? LIMIT 1');
+    const onAward = db.prepare('SELECT 1 FROM award_overrides WHERE image = ?');
+    const otherAdmin = db.prepare("SELECT id FROM users WHERE role = 'admin' AND id <> ? ORDER BY id LIMIT 1").get(userId) as
+      | { id: number }
+      | undefined;
     const move = db.prepare('UPDATE media SET owner_id = ? WHERE id = ?');
     const drop = db.prepare('DELETE FROM media WHERE id = ?');
     const orphans: string[] = [];
     for (const m of media) {
       const other = usedBy.get(`%${m.id}%`) as { owner_id: number } | undefined;
       if (other) move.run(other.owner_id, m.id);
+      else if (otherAdmin && onAward.get(`${m.id}.${m.ext}`)) move.run(otherAdmin.id, m.id);
       else {
         drop.run(m.id);
         orphans.push(`${m.id}.${m.ext}`);

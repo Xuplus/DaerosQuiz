@@ -33,7 +33,7 @@ export function createApi(deps: { db: DB; base: string; mediaDir: string; settin
   const auth = authRoutes({ db, users, sessions, settings, cookie, games, mediaDir });
   const uploads = mediaRoutes({ media, mediaDir });
   api.use('/auth', auth.router);
-  api.use('/admin', adminRoutes({ db, users, sessions, quizzes, settings, games }));
+  api.use('/admin', adminRoutes({ db, users, sessions, quizzes, settings, games, media }));
   api.use('/quizzes', quizRoutes({ db, quizzes, media }));
   api.use('/games', reportRoutes({ db, results: resultsRepo(db) }));
   api.use('/media', uploads.router);

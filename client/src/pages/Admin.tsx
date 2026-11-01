@@ -5,6 +5,7 @@ const TABS: [path: string, key: string][] = [
   ['', 'admin_tab_users'],
   ['quizzes', 'admin_tab_quizzes'],
   ['games', 'admin_tab_games'],
+  ['awards', 'admin_tab_awards'],
   ['settings', 'admin_tab_settings'],
   ['audit', 'admin_tab_audit'],
 ];

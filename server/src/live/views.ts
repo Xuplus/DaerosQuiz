@@ -1,13 +1,15 @@
 // Redaction: the ONLY way game state leaves the server. Players get
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
+import type { ShownAward } from '../../../shared/awards';
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState } from '../../../shared/protocol';
 import { answerKeysOf, toPublicQuestion } from '../../../shared/questionTypes';
-import { answeredCount, currentQuestion, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
+import { playerCard } from './awards';
+import { answeredCount, currentQuestion, isOver, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
-const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'ended']);
+const SHOWS_BOARD = new Set(['leaderboard', 'podium', 'awards', 'ended']);
 
 export function publicView(g: LiveGame, now: number, ranked = rankings(g)): PublicGameState {
   const q = currentQuestion(g);
@@ -34,8 +36,18 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     reveal: g.phase === 'reveal' ? g.reveal : null,
     leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),
+    awards: shownAwards(g),
+    awardIndex: g.awardIndex,
+    awardCount: g.awards.length,
     serverNow: now,
   };
+}
+
+/** Only the awards revealed so far, so phones don't spoil the next one. */
+function shownAwards(g: LiveGame): ShownAward[] | null {
+  const n = g.phase === 'awards' ? g.awardIndex + 1 : g.phase === 'ended' ? g.awards.length : 0;
+  if (!n) return null;
+  return g.awards.slice(0, n).map((a) => ({ ...a, winner: g.players.get(a.playerId)?.name ?? '' }));
 }
 
 function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
@@ -118,5 +130,6 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
     optionOrder,
     lastResult: showResult ? p.lastResult : null,
     ahead: above ? { name: above.name, gap: above.score - p.score } : null,
+    card: isOver(g) && g.startedAt !== null ? playerCard(g, p) : null,
   };
 }

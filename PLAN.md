@@ -412,7 +412,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 6 ✅ | **Admin + reports** — admin pages, audit log, game reports + CSV | Admin can manage everything from the UI (users, quizzes incl. restore/transfer, live games, sign-up policy + limits, audit log; reports with per-question stats and CSV: `admin.test.ts`, checked in the browser) |
 | 7 🟡 | **Launch** — card to `live`, PLATFORM.md registry, CLAUDE.md for the repo; launch mitigations: player-name blocklist, host rename, privacy page + notes, account self-delete, player names forgotten after N days (setting) | Built and tested (`launch.test.ts`, checked in the browser); still to do: a real event with 50 players |
 | 8 ✅ | **Flames, comeback, reactions** — streak flames, comeback bonus (setting), emoji reactions on phones + presenter (§14) | Reactions batched at 2 Hz; comeback set frozen at question start; `fun.test.ts`, checked in the browser with 6 bots + a phone |
-| 9 | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them |
+| 9 ✅ | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them; `awards.test.ts`, checked in the browser with 5 bots + a phone |
 | 10 | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports |
 | 11 | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (tests); new types playable on phones |
 | 12 | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter |
@@ -505,7 +505,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Emoji reactions** from phones float over the presenter screen between questions → phase 8 (§14).
 - ~~**Podium animation**, sound effects and lobby music (presenter only, mutable).~~ Done in phase 4.
 - **Personal end-of-game card**: "fastest answer", "longest streak", "most
-  improved" — shareable image → phase 9 (§14).
+  improved" → done in phase 9 (§14); shareable image still to do.
 - **Spectator/TV mode** — anyone with the link watches the presenter view.
 
 ### Authoring & platform
