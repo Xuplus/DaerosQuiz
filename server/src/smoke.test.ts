@@ -1,26 +1,17 @@
 // Platform-contract smoke test: boots the server under a BASE_PATH on a random
 // port and checks the things PLATFORM.md §7 asks every game to verify.
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { io as connect } from 'socket.io-client';
 import { PROTOCOL_VERSION, type HealthResponse } from '../../shared/protocol';
-import { createApp, normalizeBase } from './app';
+import { normalizeBase } from './app';
+import { BASE, startTestServer } from './testUtil';
 
-const BASE = '/daerosquiz';
 let url = '';
 let close: () => void = () => {};
 
 before(async () => {
-  const dist = mkdtempSync(path.join(tmpdir(), 'dq-dist-'));
-  writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>dq</title>');
-  const { httpServer, io } = createApp({ base: BASE, clientDist: dist });
-  await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
-  url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
-  close = () => io.close();
+  ({ url, close } = await startTestServer());
 });
 
 after(() => close());

@@ -10,6 +10,14 @@ const base = raw ? `/${raw}/` : '/';
 export default defineConfig({
   base,
   plugins: [react()],
-  // 5173 = Impostor, 5174 = ElNuevos dashboard.
-  server: { port: 5175 },
+  server: {
+    // 5173 = Impostor, 5174 = ElNuevos dashboard.
+    port: 5175,
+    // Proxy the API and socket to the dev server (:3002) so the browser sees one
+    // origin, exactly like production — session cookies just work.
+    proxy: {
+      '/api': 'http://localhost:3002',
+      '/socket.io': { target: 'http://localhost:3002', ws: true },
+    },
+  },
 });

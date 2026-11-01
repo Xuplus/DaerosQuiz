@@ -16,21 +16,34 @@ ElNuevos repo.
 
 ## Layout
 
-- `shared/` — types shared by client and server (`protocol.ts` = socket events + `PROTOCOL_VERSION`). Change here first.
-- `server/` — Express + Socket.IO. `src/app.ts` builds the server (BASE_PATH contract), `src/index.ts` listens + handles shutdown, `src/smoke.test.ts` checks the platform contract.
-- `client/` — Vite + React. `src/App.tsx` (shell + landing), `src/i18n.ts` (EN/ES), `src/socket.ts`.
+- `shared/` — shared by client and server. Change here first.
+  - `protocol.ts` — socket events + `PROTOCOL_VERSION`.
+  - `api.ts` — REST response types + `ApiErrorCode`s.
+  - `schemas/` — zod schemas used by **both** the forms and the REST handlers.
+- `server/src/`
+  - `app.ts` builds the server (BASE_PATH contract); `index.ts` opens the DB, listens, handles shutdown.
+  - `db/` — SQLite (`better-sqlite3`). `index.ts` = open + migration runner; `migrations/NNN_*.sql` (never edit a shipped one — add a new file); `users.ts` = repo + `audit()`.
+  - `auth/` — scrypt passwords, sessions (hashed tokens), rate limiter, Express middleware (`requireUser`, `requireAdmin`, CSRF header check).
+  - `api/` — REST under `{BASE}/api`: `auth.ts` (`/auth/signup|login|logout|me|password`), `admin.ts` (`/admin/users…`).
+  - `scripts/` — `createAdmin.ts`, `backup.ts`.
+  - `*.test.ts` (node:test via tsx) + `testUtil.ts` (in-memory DB server + cookie-keeping client).
+- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `pages/`, `i18n.ts` (EN/ES).
 - `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
 
 ## Commands
 
 ```bash
 npm install
-npm run dev:server   # :3002
-npm run dev:client   # :5175
+npm run dev:server   # :3002 (DB in ~/.local/share/daerosquiz unless DATA_DIR is set)
+npm run dev:client   # :5175, proxies /api and /socket.io to :3002
 npm run typecheck
-npm run test         # server tests (platform-contract smoke test for now)
+npm run test         # server tests: platform contract + auth/admin API
 npm run build
+npm run create-admin -- --email you@example.com   # create/promote an admin (prompts for password)
+npm run backup       # online SQLite backup into DATA_DIR/backups (keeps 14)
 ```
+
+Add new test files to the `test` script in `server/package.json`.
 
 Always run `npm run typecheck` and `npm run test` after changes.
 
@@ -42,7 +55,8 @@ Always run `npm run typecheck` and `npm run test` after changes.
 - **Persistent data lives in `DATA_DIR`** (default `~/.local/share/daerosquiz`), never in the repo — the webhook deploys with `git reset --hard`.
 - **Restart safety.** `/health` reports `liveGames`; `deploy/redeploy.sh` waits on it. Keep that field accurate.
 - **Shared header UX.** The top bar (`Shell` in `client/src/App.tsx`) is a flow flex row — 🏠 home link (`href="/"`) + title on the left, language switch on the right. Don't absolutely-position controls.
-- **Cookies** (from phase 1) are scoped `Path=/daerosquiz` so they never collide with other games on the domain.
+- **Auth.** Session cookie `dq_sid` is `HttpOnly; SameSite=Lax; Path=/daerosquiz` (+ `Secure` behind Caddy via `trust proxy`). Only a SHA-256 of the token is stored. Every mutating API call must send `X-DQ: 1` (the client `api()` helper does). New hosts start `pending` until an admin approves; admins are created only with the CLI. Never return a `User` from the API — use `toPublic()`.
+- **API errors** are `{ ok: false, error: ApiErrorCode }`. Adding a code means adding `err_<code>` to both languages in `client/src/i18n.ts`; field issues map to `field_<name>`.
 
 ## THE PLATFORM CONTRACT (mandatory — do not break)
 

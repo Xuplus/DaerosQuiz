@@ -8,6 +8,8 @@ import {
   type HealthResponse,
   type ServerToClientEvents,
 } from '../../shared/protocol';
+import { createApi } from './api';
+import type { DB } from './db';
 
 /**
  * Normalize BASE_PATH: leading slash, no trailing slash; empty = served at the
@@ -22,17 +24,23 @@ export function normalizeBase(raw: string | undefined): string {
 export interface AppOptions {
   base: string;
   clientDist: string;
+  db: DB;
 }
 
 export interface App {
   httpServer: HttpServer;
   io: Server<ClientToServerEvents, ServerToClientEvents>;
+  /** Periodic housekeeping (expired sessions, rate-limit windows). index.ts runs it hourly. */
+  sweep: () => void;
 }
 
 /** Build the HTTP + Socket.IO server without listening (index.ts listens; tests use a random port). */
-export function createApp({ base: BASE, clientDist }: AppOptions): App {
+export function createApp({ base: BASE, clientDist, db }: AppOptions): App {
   const app = express();
   app.disable('x-powered-by');
+  // Caddy on the same box sets X-Forwarded-For/-Proto: makes req.ip the real
+  // client (for rate limits) and req.secure true (for Secure cookies).
+  app.set('trust proxy', 'loopback');
   const httpServer = createServer(app);
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
@@ -53,9 +61,9 @@ export function createApp({ base: BASE, clientDist }: AppOptions): App {
     res.json(body);
   });
 
-  // REST API lives under {BASE}/api (auth, quizzes, admin from phase 1). Unknown
-  // API routes are a JSON 404, never the SPA's index.html.
-  app.use(`${BASE}/api`, (_req, res) => res.status(404).json({ ok: false, error: 'not_found' }));
+  // REST API: auth + admin now, quizzes from phase 2.
+  const api = createApi({ db, base: BASE });
+  app.use(`${BASE}/api`, api.router);
 
   io.on('connection', (socket) => {
     socket.on('hello', ({ protocol }, cb) => {
@@ -72,5 +80,5 @@ export function createApp({ base: BASE, clientDist }: AppOptions): App {
   if (BASE) app.get(BASE, (_req, res) => res.redirect(`${BASE}/`));
   app.get(`${BASE}/*`, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
 
-  return { httpServer, io };
+  return { httpServer, io, sweep: api.sweep };
 }

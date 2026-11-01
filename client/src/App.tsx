@@ -1,9 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PROTOCOL_VERSION } from '../../shared/protocol';
+import { AuthProvider, useAuth } from './auth';
 import { LangContext, detectLang, saveLang, useLang, useT, type Lang } from './i18n';
+import { Account } from './pages/Account';
+import { Admin } from './pages/Admin';
+import { HostHome } from './pages/HostHome';
+import { Landing } from './pages/Landing';
+import { Login } from './pages/Login';
+import { Signup } from './pages/Signup';
 import { socket } from './socket';
 
 type Conn = 'connecting' | 'ok' | 'offline' | 'stale';
+
+// Client routes live under the game's base path, e.g. /daerosquiz/login.
+const BASENAME = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(detectLang());
@@ -17,11 +28,38 @@ export function App() {
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
-      <Shell>
-        <Landing />
-      </Shell>
+      <AuthProvider>
+        <BrowserRouter basename={BASENAME}>
+          <Shell>
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/account" element={<RequireUser><Account /></RequireUser>} />
+              <Route path="/host" element={<RequireUser><HostHome /></RequireUser>} />
+              <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Shell>
+        </BrowserRouter>
+      </AuthProvider>
     </LangContext.Provider>
   );
+}
+
+/**
+ * Gate a page behind login (and optionally the admin role). A user whose
+ * password was reset by an admin is sent to /account until they change it.
+ */
+function RequireUser({ children, admin }: { children: ReactNode; admin?: boolean }) {
+  const { user } = useAuth();
+  const t = useT();
+  const loc = useLocation();
+  if (user === undefined) return <p className="muted center">{t('loading')}</p>;
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
+  if (user.mustChangePassword && loc.pathname !== '/account') return <Navigate to="/account" replace />;
+  if (admin && user.role !== 'admin') return <Navigate to="/host" replace />;
+  return <>{children}</>;
 }
 
 /** Track the socket and handshake the protocol version on every (re)connect. */
@@ -46,10 +84,12 @@ function useConnection(): Conn {
 }
 
 // Shared header UX across elnuevos.es games: a flow flex row with the home link
-// + title on the left and the language switch on the right.
+// + title on the left and the controls (account nav, language) on the right.
 function Shell({ children }: { children: ReactNode }) {
   const t = useT();
   const { lang, setLang } = useLang();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const conn = useConnection();
   return (
     <div className="app">
@@ -60,9 +100,23 @@ function Shell({ children }: { children: ReactNode }) {
           <a className="home" href="/" aria-label={t('home')} title={t('home')}>
             🏠
           </a>
-          <h1>{t('app_title')}</h1>
+          <h1>
+            <Link to="/">{t('app_title')}</Link>
+          </h1>
         </div>
         <div className="room-meta">
+          {user ? (
+            <nav className="usernav">
+              <Link to="/host">{t('nav_my_quizzes')}</Link>
+              {user.role === 'admin' && <Link to="/admin">{t('nav_admin')}</Link>}
+              <Link to="/account" title={user.email}>{user.displayName}</Link>
+              <button className="link" onClick={() => void logout().then(() => navigate('/'))}>
+                {t('nav_logout')}
+              </button>
+            </nav>
+          ) : (
+            user === null && <Link to="/login">{t('nav_login')}</Link>
+          )}
           <div className="lang-switch">
             <button className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')}>EN</button>
             <button className={lang === 'es' ? 'active' : ''} onClick={() => setLang('es')}>ES</button>
@@ -85,45 +139,5 @@ function Shell({ children }: { children: ReactNode }) {
         <span className="dot" /> {t(conn === 'ok' ? 'conn_ok' : conn === 'offline' ? 'conn_offline' : 'conn_connecting')}
       </footer>
     </div>
-  );
-}
-
-function Landing() {
-  const t = useT();
-  // Invite links look like /daerosquiz/?pin=123456 (QR code on the presenter screen).
-  const [pin, setPin] = useState(() => new URLSearchParams(location.search).get('pin')?.replace(/\D/g, '').slice(0, 6) ?? '');
-  const [name, setName] = useState('');
-
-  return (
-    <>
-      <section className="card">
-        <h2>{t('join_title')}</h2>
-        <label>
-          {t('game_pin')}
-          <input
-            className="pin"
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={6}
-            placeholder={t('game_pin_ph')}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-        </label>
-        <label>
-          {t('your_name')}
-          <input maxLength={24} placeholder={t('your_name_ph')} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <button className="primary" disabled>
-          {t('join')}
-        </button>
-        <p className="muted">{t('coming_soon')}</p>
-      </section>
-
-      <section className="card">
-        <h2>{t('host_title')}</h2>
-        <p className="muted">{t('host_blurb')}</p>
-      </section>
-    </>
   );
 }
