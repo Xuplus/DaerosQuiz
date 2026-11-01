@@ -10,7 +10,8 @@ const BASE = normalizeBase(process.env.BASE_PATH);
 
 const db = openDb();
 const clientDist = path.resolve(__dirname, '../../client/dist');
-const { httpServer, io, sweep } = createApp({ base: BASE, clientDist, db });
+const mediaDir = path.join(dataDir(), 'media');
+const { httpServer, io, sweep } = createApp({ base: BASE, clientDist, db, mediaDir });
 
 httpServer.listen(PORT, () => {
   console.log(`Daero's Quiz server listening on :${PORT}${BASE || '/'} (data: ${dataDir()})`);

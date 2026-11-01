@@ -19,15 +19,17 @@ ElNuevos repo.
 - `shared/` — shared by client and server. Change here first.
   - `protocol.ts` — socket events + `PROTOCOL_VERSION`.
   - `api.ts` — REST response types + `ApiErrorCode`s.
-  - `schemas/` — zod schemas used by **both** the forms and the REST handlers.
+  - `schemas/` — zod schemas used by **both** the forms and the REST handlers (`auth.ts`, `quiz.ts` = quiz doc, settings, export envelope).
+  - `questionTypes/` — **the question-type registry** (`true_false`, `single`, `multi`): per type a draft schema, `answerSchema`, `playIssues` (is it playable?) and `grade` (pure, 0–1).
+  - `scoring.ts` — pure `scoreAnswer()` (speed bonus formula), used by the editor's score hint and the live engine.
 - `server/src/`
   - `app.ts` builds the server (BASE_PATH contract); `index.ts` opens the DB, listens, handles shutdown.
-  - `db/` — SQLite (`better-sqlite3`). `index.ts` = open + migration runner; `migrations/NNN_*.sql` (never edit a shipped one — add a new file); `users.ts` = repo + `audit()`.
+  - `db/` — SQLite (`better-sqlite3`). `index.ts` = open + migration runner; `migrations/NNN_*.sql` (never edit a shipped one — add a new file); `users.ts` = repo + `audit()`; `quizzes.ts` (questions stored as JSON rows with `schema_version`); `media.ts` (magic-byte sniffing).
   - `auth/` — scrypt passwords, sessions (hashed tokens), rate limiter, Express middleware (`requireUser`, `requireAdmin`, CSRF header check).
-  - `api/` — REST under `{BASE}/api`: `auth.ts` (`/auth/signup|login|logout|me|password`), `admin.ts` (`/admin/users…`).
+  - `api/` — REST under `{BASE}/api`: `auth.ts` (`/auth/signup|login|logout|me|password`), `admin.ts` (`/admin/users…`), `quizzes.ts` (`/quizzes` CRUD, `?scope=library`, `/import`, `/:id/duplicate`), `media.ts` (`POST /media` raw image body; files served at `{BASE}/media/<ref>`).
   - `scripts/` — `createAdmin.ts`, `backup.ts`.
   - `*.test.ts` (node:test via tsx) + `testUtil.ts` (in-memory DB server + cookie-keeping client).
-- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `pages/`, `i18n.ts` (EN/ES).
+- `client/src/` — Vite + React Router. `App.tsx` (routes, `Shell` header, `RequireUser` guard), `auth.tsx` (session context), `api.ts` (fetch helper), `forms.tsx` (shared-schema validation + error display), `media.ts` (client-side resize → upload), `useAutosave.ts`, `pages/` (`HostHome` = my quizzes + library, `Editor`), `questionTypes/` (new/convert helpers + `editors.tsx` per type), `i18n.ts` (EN/ES).
 - `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
 
 ## Commands
@@ -56,6 +58,10 @@ Always run `npm run typecheck` and `npm run test` after changes.
 - **Restart safety.** `/health` reports `liveGames`; `deploy/redeploy.sh` waits on it. Keep that field accurate.
 - **Shared header UX.** The top bar (`Shell` in `client/src/App.tsx`) is a flow flex row — 🏠 home link (`href="/"`) + title on the left, language switch on the right. Don't absolutely-position controls.
 - **Auth.** Session cookie `dq_sid` is `HttpOnly; SameSite=Lax; Path=/daerosquiz` (+ `Secure` behind Caddy via `trust proxy`). Only a SHA-256 of the token is stored. Every mutating API call must send `X-DQ: 1` (the client `api()` helper does). New hosts start `pending` until an admin approves; admins are created only with the CLI. Never return a `User` from the API — use `toPublic()`.
+- **Adding a question type:** a module in `shared/questionTypes/` (copy `single.ts`), register it in `shared/questionTypes/index.ts`, add its editor to `TYPE_EDITORS` in `client/src/questionTypes/editors.tsx` and its conversion in `convertQuestion`, plus `type_<id>` strings. Nothing else should switch on `type`. If an existing type's shape changes, bump its `schemaVersion` and upgrade old rows in `server/src/db/quizzes.ts#loadQuestion`.
+- **Drafts vs playable.** Quiz/question schemas are draft-tolerant (autosave accepts half-written questions). Playability = `playIssues()`; the live game must refuse to start a quiz with issues.
+- **Saves are whole-document with a `revision`** (optimistic concurrency → 409 `conflict`).
+- **Images:** the browser resizes/re-encodes (≤1600 px WebP, strips EXIF); the server trusts only magic bytes (jpg/png/webp/gif, never SVG), names files randomly, serves them immutable with `nosniff` + `CSP default-src 'none'`. Files are shared by duplicated quizzes and never deleted yet (no GC).
 - **API errors** are `{ ok: false, error: ApiErrorCode }`. Adding a code means adding `err_<code>` to both languages in `client/src/i18n.ts`; field issues map to `field_<name>`.
 
 ## THE PLATFORM CONTRACT (mandatory — do not break)

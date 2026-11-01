@@ -14,7 +14,8 @@ export async function startTestServer(): Promise<{ url: string; db: DB; close: (
   const dist = mkdtempSync(path.join(tmpdir(), 'dq-dist-'));
   writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>dq</title>');
   const db = openDb(':memory:');
-  const { httpServer, io } = createApp({ base: BASE, clientDist: dist, db });
+  const mediaDir = mkdtempSync(path.join(tmpdir(), 'dq-media-'));
+  const { httpServer, io } = createApp({ base: BASE, clientDist: dist, db, mediaDir });
   await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
   return {
@@ -32,6 +33,8 @@ export interface Client {
   /** Raw Set-Cookie of the last response, for asserting cookie attributes. */
   lastSetCookie: string | undefined;
   call(method: string, route: string, body?: unknown, opts?: { csrf?: boolean }): Promise<{ status: number; body: any }>;
+  /** POST raw bytes (image uploads). */
+  upload(route: string, bytes: Buffer, contentType?: string): Promise<{ status: number; body: any }>;
 }
 
 export function client(url: string): Client {
@@ -54,6 +57,12 @@ export function client(url: string): Client {
         const pair = set.split(';')[0];
         c.cookie = pair.endsWith('=') ? undefined : pair; // cleared cookie → drop it
       }
+      return { status: res.status, body: await res.json() };
+    },
+    async upload(route, bytes, contentType = 'application/octet-stream') {
+      const headers: Record<string, string> = { 'Content-Type': contentType, [CSRF_HEADER]: '1' };
+      if (c.cookie) headers.Cookie = c.cookie;
+      const res = await fetch(`${url}${BASE}/api${route}`, { method: 'POST', headers, body: bytes });
       return { status: res.status, body: await res.json() };
     },
   };

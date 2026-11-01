@@ -4,8 +4,10 @@ A realtime quiz game for [elnuevos.es](https://elnuevos.es/daerosquiz). Hosts
 build quizzes (true/false, single and multi-select, with images); players join
 from their phones with a PIN and race the clock for points.
 
-Status: **phase 1** — host accounts (sign-up with admin approval, login,
-password change), admin user management, SQLite + backups. See
+Status: **phase 2** — host accounts with admin approval, admin user
+management, and the quiz editor: true/false, single and multiple choice,
+images on questions and answers, autosave, a shared library, JSON
+import/export. Live games come in phase 3. See
 [`PLAN.md`](./PLAN.md) for the design and roadmap, and
 [`CLAUDE.md`](./CLAUDE.md) for conventions.
 

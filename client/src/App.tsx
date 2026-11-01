@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './auth';
 import { LangContext, detectLang, saveLang, useLang, useT, type Lang } from './i18n';
 import { Account } from './pages/Account';
 import { Admin } from './pages/Admin';
+import { Editor } from './pages/Editor';
 import { HostHome } from './pages/HostHome';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
@@ -37,6 +38,7 @@ export function App() {
               <Route path="/signup" element={<Signup />} />
               <Route path="/account" element={<RequireUser><Account /></RequireUser>} />
               <Route path="/host" element={<RequireUser><HostHome /></RequireUser>} />
+              <Route path="/edit/:id" element={<RequireUser><Editor /></RequireUser>} />
               <Route path="/admin" element={<RequireUser admin><Admin /></RequireUser>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -91,8 +93,10 @@ function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const conn = useConnection();
+  // Authoring pages use the full width; player-facing pages stay phone-sized.
+  const wide = /^\/(host|edit|admin)/.test(useLocation().pathname);
   return (
-    <div className="app">
+    <div className={`app ${wide ? 'wide' : ''}`}>
       <header className="topbar">
         <div className="brand">
           {/* Back to the elnuevos.es home page. This game lives under its own

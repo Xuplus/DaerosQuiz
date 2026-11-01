@@ -1,0 +1,33 @@
+import { z } from 'zod';
+import { MAX_OPTIONS, baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, type PlayIssue } from './common';
+
+// Multi select: 2–6 options, at least one correct. Answer = the chosen option ids.
+export const multiSchema = z.object({
+  ...baseFields,
+  type: z.literal('multi'),
+  options: optionsSchema,
+  /** all_or_nothing: exact set only. partial: (right − wrong picks) / total right, floored at 0. */
+  scoring: z.enum(['all_or_nothing', 'partial']),
+});
+export type MultiQuestion = z.infer<typeof multiSchema>;
+
+export const multi = {
+  type: 'multi' as const,
+  schemaVersion: 1,
+  schema: multiSchema,
+  answerSchema: z.array(itemId).max(MAX_OPTIONS),
+  playIssues(q: MultiQuestion): PlayIssue[] {
+    const issues = [...commonIssues(q), ...emptyOptionIssues(q.options)];
+    if (!q.options.some((o) => o.correct)) issues.push({ code: 'need_correct' });
+    return issues;
+  },
+  grade(q: MultiQuestion, answer: string[]): number {
+    const picked = new Set(answer);
+    const correct = q.options.filter((o) => o.correct);
+    if (correct.length === 0) return 0;
+    const hits = correct.filter((o) => picked.has(o.id)).length;
+    const wrong = q.options.filter((o) => !o.correct && picked.has(o.id)).length;
+    if (q.scoring === 'all_or_nothing') return hits === correct.length && wrong === 0 ? 1 : 0;
+    return Math.max(0, (hits - wrong) / correct.length);
+  },
+};

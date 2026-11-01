@@ -9,6 +9,7 @@ import {
   type ServerToClientEvents,
 } from '../../shared/protocol';
 import { createApi } from './api';
+import { serveMedia } from './api/media';
 import type { DB } from './db';
 
 /**
@@ -25,6 +26,8 @@ export interface AppOptions {
   base: string;
   clientDist: string;
   db: DB;
+  /** Uploaded images (DATA_DIR/media in production). */
+  mediaDir: string;
 }
 
 export interface App {
@@ -35,7 +38,7 @@ export interface App {
 }
 
 /** Build the HTTP + Socket.IO server without listening (index.ts listens; tests use a random port). */
-export function createApp({ base: BASE, clientDist, db }: AppOptions): App {
+export function createApp({ base: BASE, clientDist, db, mediaDir }: AppOptions): App {
   const app = express();
   app.disable('x-powered-by');
   // Caddy on the same box sets X-Forwarded-For/-Proto: makes req.ip the real
@@ -61,9 +64,10 @@ export function createApp({ base: BASE, clientDist, db }: AppOptions): App {
     res.json(body);
   });
 
-  // REST API: auth + admin now, quizzes from phase 2.
-  const api = createApi({ db, base: BASE });
+  // REST API: auth, admin, quizzes, image uploads.
+  const api = createApi({ db, base: BASE, mediaDir });
   app.use(`${BASE}/api`, api.router);
+  app.use(`${BASE}/media`, serveMedia(mediaDir));
 
   io.on('connection', (socket) => {
     socket.on('hello', ({ protocol }, cb) => {

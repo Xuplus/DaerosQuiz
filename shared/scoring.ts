@@ -1,0 +1,24 @@
+// Pure scoring (PLAN.md §4). Used by the live engine and by the editor's
+// "what would this answer score?" hints, so both always agree.
+
+export interface ScoreInput {
+  /** Question points (0 = unscored). */
+  points: number;
+  timeLimitSec: number;
+  speedBonus: boolean;
+  /** Quiz setting in [0, 1]: 0 = speed ignored, 0.5 = last-second answer earns half, 1 = speed is everything. */
+  speedWeight: number;
+  /** From grade(): 1 correct, 0 wrong, in between for partial multi-select. */
+  fraction: number;
+  /** Server-measured response time (after latency compensation). */
+  responseMs: number;
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+export function scoreAnswer(s: ScoreInput): number {
+  if (s.points <= 0 || s.fraction <= 0) return 0;
+  const used = clamp(s.responseMs / (s.timeLimitSec * 1000), 0, 1);
+  const speedMult = s.speedBonus ? 1 - clamp(s.speedWeight, 0, 1) * used : 1;
+  return Math.round(s.points * clamp(s.fraction, 0, 1) * speedMult);
+}

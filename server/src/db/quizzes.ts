@@ -1,0 +1,174 @@
+import type { QuizSummary } from '../../../shared/api';
+import { schemaVersion, type Question, type QuestionType } from '../../../shared/questionTypes';
+import { DEFAULT_SETTINGS, quizSettingsSchema, type QuizDoc } from '../../../shared/schemas/quiz';
+import type { DB } from './index';
+
+interface QuizRow {
+  id: number;
+  owner_id: number;
+  owner_name: string;
+  title: string;
+  description: string;
+  language: 'en' | 'es';
+  settings_json: string;
+  revision: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface QuestionRow {
+  type: QuestionType;
+  schema_version: number;
+  data_json: string;
+}
+
+export interface StoredQuiz {
+  id: number;
+  ownerId: number;
+  ownerName: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  doc: QuizDoc;
+}
+
+/**
+ * Rows are validated on write, so reading trusts them. If a question type's
+ * shape ever changes, bump its schemaVersion and upgrade older rows here.
+ */
+function loadQuestion(row: QuestionRow): Question {
+  const data = JSON.parse(row.data_json) as Question;
+  if (row.schema_version !== schemaVersion(row.type)) {
+    throw new Error(`no upgrader for ${row.type} v${row.schema_version}`);
+  }
+  return data;
+}
+
+/** Every image a quiz references (question + option images). */
+export function mediaRefsOf(doc: QuizDoc): string[] {
+  const refs = new Set<string>();
+  for (const q of doc.questions) {
+    if (q.image) refs.add(q.image);
+    if ('options' in q) for (const o of q.options) if (o.image) refs.add(o.image);
+  }
+  return [...refs];
+}
+
+export function quizzesRepo(db: DB) {
+  const selectQuiz = `SELECT q.*, u.display_name AS owner_name FROM quizzes q JOIN users u ON u.id = q.owner_id`;
+
+  const insertQuestions = (quizId: number, questions: Question[]) => {
+    const stmt = db.prepare(
+      'INSERT INTO questions (quiz_id, id, position, type, schema_version, data_json) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    questions.forEach((q, i) => stmt.run(quizId, q.id, i, q.type, schemaVersion(q.type), JSON.stringify(q)));
+  };
+
+  return {
+    get(id: number): StoredQuiz | undefined {
+      const row = db.prepare<[number], QuizRow>(`${selectQuiz} WHERE q.id = ? AND q.deleted_at IS NULL`).get(id);
+      if (!row) return undefined;
+      const questions = db
+        .prepare<[number], QuestionRow>('SELECT type, schema_version, data_json FROM questions WHERE quiz_id = ? ORDER BY position')
+        .all(id)
+        .map(loadQuestion);
+      // Settings parse fills any keys added since the quiz was last saved.
+      const settings = quizSettingsSchema.parse({ ...DEFAULT_SETTINGS, ...JSON.parse(row.settings_json) });
+      return {
+        id: row.id,
+        ownerId: row.owner_id,
+        ownerName: row.owner_name,
+        revision: row.revision,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        doc: { title: row.title, description: row.description, language: row.language, settings, questions },
+      };
+    },
+
+    /** ownerId set = "My quizzes"; unset = the whole library. Newest first. */
+    list(opts: { ownerId?: number; search?: string } = {}): QuizSummary[] {
+      const where = ['q.deleted_at IS NULL'];
+      const params: (string | number)[] = [];
+      if (opts.ownerId !== undefined) {
+        where.push('q.owner_id = ?');
+        params.push(opts.ownerId);
+      }
+      const search = opts.search?.trim();
+      if (search) {
+        const like = `%${search.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+        where.push(`(q.title LIKE ? ESCAPE '\\' OR q.description LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\')`);
+        params.push(like, like, like);
+      }
+      const rows = db
+        .prepare(
+          `SELECT q.id, q.title, q.description, q.language, q.owner_id, u.display_name AS owner_name, q.updated_at,
+             (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id) AS question_count,
+             (SELECT json_extract(x.data_json, '$.image') FROM questions x
+                WHERE x.quiz_id = q.id AND json_extract(x.data_json, '$.image') IS NOT NULL
+                ORDER BY x.position LIMIT 1) AS cover_image
+           FROM quizzes q JOIN users u ON u.id = q.owner_id
+           WHERE ${where.join(' AND ')}
+           ORDER BY q.updated_at DESC
+           LIMIT 500`,
+        )
+        .all(...params) as (Omit<QuizRow, 'settings_json' | 'revision' | 'created_at'> & {
+        question_count: number;
+        cover_image: string | null;
+      })[];
+      return rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        language: r.language,
+        ownerId: r.owner_id,
+        ownerName: r.owner_name,
+        questionCount: r.question_count,
+        coverImage: r.cover_image,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    create(ownerId: number, doc: QuizDoc): number {
+      return db.transaction(() => {
+        const now = Date.now();
+        const info = db
+          .prepare(
+            `INSERT INTO quizzes (owner_id, title, description, language, settings_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(ownerId, doc.title, doc.description, doc.language, JSON.stringify(doc.settings), now, now);
+        const id = Number(info.lastInsertRowid);
+        insertQuestions(id, doc.questions);
+        return id;
+      })();
+    },
+
+    /**
+     * Replace the quiz's content if `revision` still matches (optimistic
+     * concurrency). Whole-document saves keep the editor simple; a quiz is
+     * at most 100 small questions.
+     */
+    save(id: number, doc: QuizDoc, revision: number): { revision: number; updatedAt: number } | 'conflict' {
+      return db.transaction(() => {
+        const now = Date.now();
+        const info = db
+          .prepare(
+            `UPDATE quizzes SET title = ?, description = ?, language = ?, settings_json = ?,
+               revision = revision + 1, updated_at = ?
+             WHERE id = ? AND revision = ? AND deleted_at IS NULL`,
+          )
+          .run(doc.title, doc.description, doc.language, JSON.stringify(doc.settings), now, id, revision);
+        if (info.changes === 0) return 'conflict' as const;
+        db.prepare('DELETE FROM questions WHERE quiz_id = ?').run(id);
+        insertQuestions(id, doc.questions);
+        return { revision: revision + 1, updatedAt: now };
+      })();
+    },
+
+    softDelete(id: number): void {
+      db.prepare('UPDATE quizzes SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
+    },
+  };
+}
+
+export type QuizzesRepo = ReturnType<typeof quizzesRepo>;
