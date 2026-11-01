@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { choiceParts } from './choice';
 import { MAX_OPTIONS, baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Multi select: 2–6 options, at least one correct. Answer = the chosen option ids.
@@ -30,8 +31,13 @@ export const multi = {
     if (q.scoring === 'all_or_nothing') return hits === correct.length && wrong === 0 ? 1 : 0;
     return Math.max(0, (hits - wrong) / correct.length);
   },
+  mapImages: (q: MultiQuestion, f: (ref: string | null) => string | null): MultiQuestion => ({ ...q, options: q.options.map((o) => ({ ...o, image: f(o.image) })) }),
   toPublic: (q: MultiQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
-  keys: (q: MultiQuestion) => q.options.map((o) => o.id),
-  correctKeys: (q: MultiQuestion) => q.options.filter((o) => o.correct).map((o) => o.id),
-  answerKeys: (answer: string[]) => answer,
+  ...choiceParts<MultiQuestion, string[]>({
+    keys: (q) => q.options.map((o) => o.id),
+    correctKeys: (q) => q.options.filter((o) => o.correct).map((o) => o.id),
+    toKeys: (a) => a,
+    fromKeys: (keys) => keys,
+    label: (q, key) => q.options.find((o) => o.id === key)?.text || key,
+  }),
 };

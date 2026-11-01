@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { useT } from '../i18n';
-import { ChoiceTile, Countdown, Leaderboard, Podium, QuestionHeader, choicesOf } from '../live/components';
+import { Countdown, Leaderboard, Podium, QuestionHeader } from '../live/components';
+import { AnswerBoard } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { WagerBadge, WagerHead } from '../live/Wager';
@@ -190,7 +191,6 @@ function HostStage({ g }: { g: HostGameState }) {
   const q = g.question;
   // Hidden by default, in case this screen is the one on the projector.
   const [peek, setPeek] = useState(false);
-  const labels = { trueLabel: t('true'), falseLabel: t('false') };
 
   if (g.phase === 'lobby') {
     return (
@@ -220,7 +220,6 @@ function HostStage({ g }: { g: HostGameState }) {
   }
 
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
-    const choices = choicesOf(q, labels);
     const reveal = g.phase === 'reveal';
     return (
       <div>
@@ -236,19 +235,7 @@ function HostStage({ g }: { g: HostGameState }) {
             </button>
           )}
         </div>
-        <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
-          {choices.map((c) => (
-            <ChoiceTile
-              key={c.key}
-              choice={c}
-              // Counts appear only at reveal so a projected screen doesn't sway players.
-              correct={reveal ? g.reveal?.correct.includes(c.key) : peek && g.correctKeys.includes(c.key)}
-              dim={reveal && !g.reveal?.correct.includes(c.key)}
-              count={reveal ? (g.reveal?.counts[c.key] ?? 0) : undefined}
-              total={reveal ? Math.max(1, g.reveal?.answered ?? 0) : undefined}
-            />
-          ))}
-        </div>
+        <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={peek ? g.solution : null} variant="host" />
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </div>
     );

@@ -3,6 +3,7 @@
 // question. Ties go to the faster player (lower average answer time).
 import { AWARDS_BY_ID, MAX_AWARDS_SHOWN, type AwardStyle, type GameAward } from '../../../shared/awards';
 import type { PlayerCard } from '../../../shared/protocol';
+import { isBullseye, pickedKeys } from '../../../shared/questionTypes';
 import type { LiveGame, LivePlayer } from './engine';
 
 /** Answers in this last share of the time count for "Buzzer beater". */
@@ -85,7 +86,8 @@ function context(g: LiveGame, ranked: LivePlayer[]): Ctx {
     const wrong = new Map<string, number>();
     for (const p of here) {
       const a = p.answers.get(i);
-      if (a && a.fraction === 0) for (const k of a.keys) wrong.set(k, (wrong.get(k) ?? 0) + 1);
+      // Only types with options to pick (a herd needs a shared answer to follow).
+      if (a && a.fraction === 0) for (const k of pickedKeys(g.doc.questions[i], a.answer) ?? []) wrong.set(k, (wrong.get(k) ?? 0) + 1);
     }
     const top = [...wrong].sort((x, y) => y[1] - x[1])[0];
     if (top && top[1] >= 2) herdKey.set(i, top[0]);
@@ -140,7 +142,8 @@ const RULES: Record<string, Rule> = {
       atLeast(
         count(s.present, (i) => {
           const a = s.p.answers.get(i);
-          return !!a && a.fraction < 1 && a.keys.includes(c.herdKey.get(i) ?? '');
+          const herd = c.herdKey.get(i);
+          return !!a && !!herd && a.fraction < 1 && (pickedKeys(c.g.doc.questions[i], a.answer) ?? []).includes(herd);
         }),
         2,
       ),
@@ -196,6 +199,16 @@ const RULES: Record<string, Rule> = {
     value: (s, c) => (s.answered >= half(c) && s.correct > 0 && !isFlawless(c, s) ? Math.round((100 * s.correct) / s.present.length) : null),
   },
   flawless: { value: (s, c) => (isFlawless(c, s) ? s.correct : null) },
+  bullseye: {
+    value: (s, c) =>
+      atLeast(
+        count(s.present, (i) => {
+          const a = s.p.answers.get(i);
+          return !!a && isBullseye(c.g.doc.questions[i], a.answer);
+        }),
+        1,
+      ),
+  },
   high_roller: { value: (s) => atLeast(Math.max(0, ...[...s.p.bets.values()].map((b) => b.delta ?? 0)), 1) },
   all_in: { value: (s) => atLeast(count([...s.p.bets.values()], (b) => b.share === 100 && b.amount > 0 && b.delta !== null), 1) },
   ghost: { value: (s) => atLeast(s.p.idle, 2) },

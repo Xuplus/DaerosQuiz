@@ -1,14 +1,23 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  MAX_DECIMALS,
+  MAX_ITEMS,
   MAX_OPTIONS,
+  MIN_ITEMS,
   MIN_OPTIONS,
+  NUMBER_LIMIT,
+  UNIT_MAX,
   POINT_PRESETS,
   QUESTION_TYPE_IDS,
   TIME_LIMITS,
   WAGER_HINT_MAX,
   playIssues,
+  roundTo,
   type MultiQuestion,
+  type NumberQuestion,
   type Option,
+  type OrderItem,
+  type OrderQuestion,
   type Question,
   type QuestionType,
   type SingleQuestion,
@@ -17,7 +26,7 @@ import {
 import { scoreAnswer } from '../../../shared/scoring';
 import { ImagePicker } from '../ImagePicker';
 import { useT } from '../i18n';
-import { OPTION_SHAPES, TYPE_ICON, blankOption, convertQuestion } from './index';
+import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, convertQuestion } from './index';
 
 type Change<Q> = (q: Q) => void;
 
@@ -37,16 +46,12 @@ export function QuestionEditor({
   const issues = playIssues(q);
   const set = <K extends keyof Question>(k: K, v: Question[K]) => onChange({ ...q, [k]: v } as Question);
   const labels = { trueLabel: t('true'), falseLabel: t('false') };
-  // Switching to True/False drops the answer list; keep it so switching back
-  // restores the host's answers (and their images) instead of losing them.
+  // Switching to True/False or a number drops the answer list; keep it so switching
+  // back restores the host's answers (and their images) instead of losing them.
   const stash = useRef<Option[] | null>(null);
   const switchType = (type: QuestionType) => {
     if ('options' in q) stash.current = q.options;
-    let next = convertQuestion(q, type, labels);
-    if (q.type === 'true_false' && 'options' in next && stash.current) {
-      next = convertQuestion({ ...next, type: 'multi', options: stash.current, scoring: 'all_or_nothing' }, type, labels);
-    }
-    onChange(next);
+    onChange(convertQuestion(q, type, labels, stash.current));
   };
   const score = (responseMs: number) =>
     scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus, speedWeight, fraction: 1, responseMs });
@@ -147,6 +152,8 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   true_false: TrueFalseEditor,
   single: (p) => <OptionsEditor {...p} />,
   multi: (p) => <OptionsEditor {...p} />,
+  number: NumberEditor,
+  order: OrderEditor,
 };
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
@@ -242,6 +249,171 @@ function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion; onC
           </select>
         </label>
       )}
+    </fieldset>
+  );
+}
+
+/**
+ * A number input that keeps what the host is typing ("-", "1.") and reports
+ * a number once it parses (null when empty).
+ */
+function NumField({ value, onChange, min, max, step, placeholder }: { value: number | null; onChange: (n: number | null) => void; min?: number; max?: number; step?: number; placeholder?: string }) {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  // Follow outside changes (another field set this one), not our own echo.
+  useEffect(() => {
+    if (value !== (text.trim() === '' ? null : Number(text))) setText(value === null ? '' : String(value));
+  }, [value]);
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      step={step ?? 'any'}
+      min={min}
+      max={max}
+      placeholder={placeholder}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const raw = e.target.value.trim();
+        if (raw === '') return onChange(null);
+        const n = Number(raw);
+        if (Number.isFinite(n)) onChange(Math.min(max ?? NUMBER_LIMIT, Math.max(min ?? -NUMBER_LIMIT, n)));
+      }}
+    />
+  );
+}
+
+function NumberEditor({ q, onChange }: { q: NumberQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<NumberQuestion>) => onChange({ ...q, ...patch });
+  const step = 10 ** -q.decimals;
+  const unit = q.unit ? ` ${q.unit}` : '';
+  const setAnswer = (answer: number | null) => {
+    // First time an answer is set: suggest a scoring window of ±25% instead of "exact only".
+    if (q.answer === null && answer !== null && q.tolerance === 0 && q.maxDistance === 0) {
+      return set({ answer, maxDistance: Math.max(step, roundTo(Math.abs(answer) * 0.25, q.decimals)) });
+    }
+    set({ answer });
+  };
+  return (
+    <fieldset className="answers number-editor">
+      <legend>
+        {t('number_answer')} <span className="hint">{t('number_editor_hint')}</span>
+      </legend>
+      <div className="field-row">
+        <label>
+          {t('number_answer')}
+          <NumField value={q.answer} onChange={setAnswer} step={step} placeholder="1969" />
+        </label>
+        <label>
+          {t('number_unit')}
+          <input maxLength={UNIT_MAX} placeholder={t('number_unit_ph')} value={q.unit} onChange={(e) => set({ unit: e.target.value })} />
+        </label>
+      </div>
+      <div className="field-row">
+        <label>
+          {t('number_tolerance')}
+          <NumField value={q.tolerance} onChange={(n) => set({ tolerance: Math.max(0, n ?? 0) })} min={0} step={step} />
+        </label>
+        <label>
+          {t('number_max_distance')}
+          <NumField value={q.maxDistance} onChange={(n) => set({ maxDistance: Math.max(0, n ?? 0) })} min={0} step={step} />
+        </label>
+      </div>
+      <p className="hint">
+        {q.maxDistance > q.tolerance
+          ? t('number_scoring_hint', { full: `±${q.tolerance}${unit}`, none: `±${q.maxDistance}${unit}` })
+          : t('number_exact_hint', { full: `±${q.tolerance}${unit}` })}
+      </p>
+      <div className="field-row">
+        <label>
+          {t('number_decimals')}
+          <select value={q.decimals} onChange={(e) => set({ decimals: Number(e.target.value) })}>
+            {Array.from({ length: MAX_DECIMALS + 1 }, (_, d) => (
+              <option key={d} value={d}>
+                {d === 0 ? t('number_whole') : (0).toFixed(d).replace(/0$/, '1')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={q.slider !== null}
+            onChange={(e) =>
+              set({
+                slider: e.target.checked ? { min: Math.min(0, q.answer ?? 0), max: Math.max(100, Math.ceil((q.answer ?? 0) * 2)) } : null,
+              })
+            }
+          />
+          {t('number_slider')}
+        </label>
+      </div>
+      {q.slider && (
+        <div className="field-row">
+          <label>
+            {t('number_slider_min')}
+            <NumField value={q.slider.min} onChange={(n) => set({ slider: { ...q.slider!, min: n ?? 0 } })} step={step} />
+          </label>
+          <label>
+            {t('number_slider_max')}
+            <NumField value={q.slider.max} onChange={(n) => set({ slider: { ...q.slider!, max: n ?? 0 } })} step={step} />
+          </label>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function OrderEditor({ q, onChange }: { q: OrderQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const setItems = (items: OrderItem[]) => onChange({ ...q, items });
+  const update = (i: number, patch: Partial<OrderItem>) => setItems(q.items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  const move = (i: number, by: number) => {
+    const items = [...q.items];
+    [items[i], items[i + by]] = [items[i + by], items[i]];
+    setItems(items);
+  };
+  return (
+    <fieldset className="answers">
+      <legend>
+        {t('order_items')} <span className="hint">{t('order_editor_hint')}</span>
+      </legend>
+      {q.items.map((it, i) => (
+        <div key={it.id} className={`option-row opt-${i}`}>
+          <span className="order-pos">{i + 1}</span>
+          <input maxLength={120} placeholder={t('order_item_ph', { n: i + 1 })} value={it.text} onChange={(e) => update(i, { text: e.target.value })} />
+          <ImagePicker compact value={it.image} onChange={(ref) => update(i, { image: ref })} />
+          <button type="button" className="ghost icon" title={t('move_up')} aria-label={t('move_up')} disabled={i === 0} onClick={() => move(i, -1)}>
+            ↑
+          </button>
+          <button type="button" className="ghost icon" title={t('move_down')} aria-label={t('move_down')} disabled={i === q.items.length - 1} onClick={() => move(i, 1)}>
+            ↓
+          </button>
+          <button
+            type="button"
+            className="ghost icon"
+            title={t('remove_item')}
+            aria-label={t('remove_item')}
+            disabled={q.items.length <= MIN_ITEMS}
+            onClick={() => setItems(q.items.filter((_, j) => j !== i))}
+          >
+            🗑
+          </button>
+        </div>
+      ))}
+      {q.items.length < MAX_ITEMS && (
+        <button type="button" className="ghost" onClick={() => setItems([...q.items, blankItem()])}>
+          {t('add_item')}
+        </button>
+      )}
+      <label>
+        {t('multi_scoring')}
+        <select value={q.scoring} onChange={(e) => onChange({ ...q, scoring: e.target.value as OrderQuestion['scoring'] })}>
+          <option value="partial">{t('order_scoring_partial')}</option>
+          <option value="all_or_nothing">{t('order_scoring_all')}</option>
+        </select>
+      </label>
     </fieldset>
   );
 }

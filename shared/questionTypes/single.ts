@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { choiceParts } from './choice';
 import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Single select: 2–6 options, exactly one correct. Answer = the chosen option id.
@@ -22,8 +23,13 @@ export const single = {
   grade(q: SingleQuestion, answer: string): number {
     return q.options.some((o) => o.id === answer && o.correct) ? 1 : 0;
   },
+  mapImages: (q: SingleQuestion, f: (ref: string | null) => string | null): SingleQuestion => ({ ...q, options: q.options.map((o) => ({ ...o, image: f(o.image) })) }),
   toPublic: (q: SingleQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
-  keys: (q: SingleQuestion) => q.options.map((o) => o.id),
-  correctKeys: (q: SingleQuestion) => q.options.filter((o) => o.correct).map((o) => o.id),
-  answerKeys: (answer: string) => [answer],
+  ...choiceParts<SingleQuestion, string>({
+    keys: (q) => q.options.map((o) => o.id),
+    correctKeys: (q) => q.options.filter((o) => o.correct).map((o) => o.id),
+    toKeys: (a) => [a],
+    fromKeys: (keys) => keys[0] ?? '',
+    label: (q, key) => q.options.find((o) => o.id === key)?.text || key,
+  }),
 };

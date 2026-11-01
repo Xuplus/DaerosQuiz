@@ -3,9 +3,9 @@
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
-import { answerKeysOf, isWager, toPublicQuestion } from '../../../shared/questionTypes';
+import { isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answeredCount, currentQuestion, isOver, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, currentQuestion, isOver, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -84,11 +84,6 @@ function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
 export function hostView(g: LiveGame, now: number): HostGameState {
   const ranked = rankings(g);
   const q = currentQuestion(g);
-  const liveCounts: Record<string, number> = {};
-  if (q) {
-    for (const k of answerKeysOf(q).all) liveCounts[k] = 0;
-    for (const p of g.players.values()) for (const k of p.answers.get(g.questionIndex)?.keys ?? []) liveCounts[k]++;
-  }
   return {
     ...publicView(g, now, ranked),
     // The host sees answer options even during the intro.
@@ -103,30 +98,11 @@ export function hostView(g: LiveGame, now: number): HostGameState {
       // While players bet: whether this one has chosen (never how much).
       answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : p.answers.has(g.questionIndex),
     })),
-    liveCounts,
-    correctKeys: q ? answerKeysOf(q).correct : [],
+    liveSummary: q && g.phase === 'open' ? summarizeAnswers(q, answerEntries(g)) : null,
+    solution: q ? solutionOf(q) : null,
     maxPlayers: g.maxPlayers,
     reactionsOn: g.reactionsOn,
   };
-}
-
-/** Deterministic per-player shuffle (same order on every reconnect). */
-function shuffledIds(ids: string[], seed: string): string[] {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  const rand = () => {
-    // mulberry32
-    h = (h + 0x6d2b79f5) | 0;
-    let t = Math.imul(h ^ (h >>> 15), 1 | h);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const out = [...ids];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
 }
 
 export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): PlayerSelf {
@@ -134,20 +110,23 @@ export function selfView(g: LiveGame, p: LivePlayer, ranked = rankings(g)): Play
   const idx = ranked.indexOf(p);
   const above = idx > 0 ? ranked[idx - 1] : null;
   let optionOrder: string[] | null = null;
-  if (q && 'options' in q && (g.phase === 'open' || g.phase === 'reveal')) {
-    const ids = q.options.map((o) => o.id);
-    optionOrder = g.doc.settings.shuffleOptions ? shuffledIds(ids, `${p.id}:${g.questionIndex}`) : ids;
+  const options = q && (g.phase === 'open' || g.phase === 'reveal') ? toPublicQuestion(q).options : undefined;
+  if (options) {
+    // Deterministic per player, so a reconnect shows the same order.
+    const ids = options.map((o) => o.id);
+    optionOrder = g.doc.settings.shuffleOptions ? seededShuffle(ids, `${p.id}:${g.questionIndex}`) : ids;
   }
   const showResult = g.phase === 'reveal' || SHOWS_BOARD.has(g.phase);
   const bet = q && isWager(q) && SHOWS_WAGER.has(g.phase) ? p.bets.get(g.questionIndex) : undefined;
   return {
     playerId: p.id,
+    questionIndex: g.questionIndex,
     name: p.name,
     score: p.score,
     rank: idx + 1,
     streak: p.streak,
     comeback: p.comeback,
-    myAnswer: p.answers.get(g.questionIndex)?.keys ?? null,
+    myAnswer: p.answers.get(g.questionIndex)?.answer ?? null,
     optionOrder,
     bet: bet ? { share: bet.share, amount: bet.amount } : null,
     lastResult: showResult ? p.lastResult : null,

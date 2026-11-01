@@ -1,7 +1,7 @@
 // REST API types shared by client and server. Validation schemas live in
 // shared/schemas; these are the response shapes.
 import type { AwardStyle, ShownAward } from './awards';
-import type { QuestionType } from './questionTypes';
+import type { AnswerSummary, PublicQuestion, QuestionType, Solution } from './questionTypes';
 import type { GamePhase } from './protocol';
 import type { QuizDoc } from './schemas/quiz';
 import type { AppSettings, SignupPolicy } from './schemas/settings';
@@ -157,8 +157,11 @@ export interface QuestionReport {
   points: number;
   timeLimitSec: number;
   played: boolean;
-  /** Every answer choice with how many players picked it. True/false keys are 'true' / 'false' with empty text. */
-  options: { key: string; text: string; image: string | null; correct: boolean; picks: number }[];
+  /** The question as players saw it (options / items, number input). */
+  question: PublicQuestion;
+  /** What was right, and how the players answered: shaped by the question type, like a live reveal. */
+  solution: Solution;
+  summary: AnswerSummary;
   answered: number;
   /** Fully correct answers. */
   correct: number;

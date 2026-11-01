@@ -1,0 +1,487 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Answer, AnswerSummary, NumberSummary, PublicQuestion, QuestionType, Solution } from '../../../shared/questionTypes';
+import { useLang, useT, type Lang } from '../i18n';
+import { mediaUrl } from '../media';
+import { ChoiceTile, choicesOf, type Choice } from './components';
+
+// The live half of the question-type registry: what each type looks like on
+// the player's phone and on the shared screens (presenter, host, report).
+// Adding a question type = add an entry to TYPE_UIS. Pages only use the
+// dispatchers at the bottom, never `q.type`.
+
+/** A reveal: what was right and how the room answered. */
+export interface RevealData {
+  solution: Solution;
+  summary: AnswerSummary;
+  answered: number;
+}
+
+export interface TypeUi {
+  /** Phone, question open: pick / type / order, then `send`. Remounted per question. */
+  Input(p: { q: PublicQuestion; order: string[] | null; disabled: boolean; send: (a: Answer) => void }): ReactNode;
+  /** Phone, once answered. */
+  Locked(p: { q: PublicQuestion; answer: Answer; order: string[] | null }): ReactNode;
+  /** Phone, reveal: the right answer, and how mine compares. */
+  Result(p: { q: PublicQuestion; solution: Solution; answer: Answer | null }): ReactNode;
+  /**
+   * Shared screens: the question's answers while open, the room's answers at
+   * the reveal. `peek` is the host's own "show answer" (never on the presenter).
+   */
+  Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant }): ReactNode;
+}
+export type BoardVariant = 'present' | 'host' | 'report';
+
+const useLabels = () => {
+  const t = useT();
+  return { trueLabel: t('true'), falseLabel: t('false') };
+};
+const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
+
+// ------------------------------------------------------------------ choice
+
+function ChoiceInput({ q, order, disabled, send, multi, toAnswer }: Parameters<TypeUi['Input']>[0] & { multi: boolean; toAnswer: (keys: string[]) => Answer }) {
+  const t = useT();
+  const [picked, setPicked] = useState<string[]>([]);
+  const choices = choicesOf(q, useLabels(), order);
+  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  return (
+    <>
+      {multi && <p className="hint center">{t('multi_hint')}</p>}
+      <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
+        {choices.map((c) => (
+          <ChoiceTile key={c.key} choice={c} selected={picked.includes(c.key)} disabled={disabled} onClick={() => (multi ? toggle(c.key) : send(toAnswer([c.key])))} />
+        ))}
+      </div>
+      {multi && (
+        <button className="primary big" disabled={!picked.length || disabled} onClick={() => send(toAnswer(picked))}>
+          {t('live_submit')}
+        </button>
+      )}
+    </>
+  );
+}
+
+function ChoiceBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const choices = choicesOf(q, useLabels());
+  const correct = reveal?.solution.kind === 'choice' ? reveal.solution.correct : null;
+  const counts = reveal?.summary.kind === 'choice' ? reveal.summary.counts : null;
+  const peeked = peek?.kind === 'choice' ? peek.correct : [];
+  if (variant === 'report') {
+    const label = (c: Choice) => c.text || (c.image ? '🖼' : '—');
+    return (
+      <ul className="report-options">
+        {choices.map((c) => (
+          <li key={c.key} className={correct?.includes(c.key) ? 'correct' : ''}>
+            <span className="opt-label">
+              {correct?.includes(c.key) ? '✓ ' : ''}
+              {label(c)}
+            </span>
+            <span className="opt-bar">
+              <span style={{ width: `${pct(counts?.[c.key] ?? 0, reveal?.answered ?? 0)}%` }} />
+            </span>
+            <span className="opt-count">{counts?.[c.key] ?? 0}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && choices.length > 4 ? 'many' : ''}`}>
+      {choices.map((c) => (
+        <ChoiceTile
+          key={c.key}
+          choice={c}
+          // Counts appear only at reveal so a projected screen doesn't sway players.
+          correct={correct ? correct.includes(c.key) : peeked.includes(c.key)}
+          dim={!!correct && !correct.includes(c.key)}
+          count={counts ? (counts[c.key] ?? 0) : undefined}
+          total={reveal ? Math.max(1, reveal.answered) : undefined}
+        />
+      ))}
+      {!choices.length && <p className="muted">{t('loading')}</p>}
+    </div>
+  );
+}
+
+function choiceUi(o: { multi?: boolean; toAnswer: (keys: string[]) => Answer; toKeys: (a: Answer) => string[] }): TypeUi {
+  return {
+    Input: (p) => <ChoiceInput {...p} multi={!!o.multi} toAnswer={o.toAnswer} />,
+    Locked: function Locked({ q, answer, order }) {
+      const keys = [o.toKeys(answer)].flat();
+      return (
+        <div className="tiles small">
+          {choicesOf(q, useLabels(), order)
+            .filter((c) => keys.includes(c.key))
+            .map((c) => (
+              <ChoiceTile key={c.key} choice={c} selected />
+            ))}
+        </div>
+      );
+    },
+    Result: function Result({ q, solution }) {
+      const correct = solution.kind === 'choice' ? solution.correct : [];
+      return (
+        <div className="tiles small">
+          {choicesOf(q, useLabels())
+            .filter((c) => correct.includes(c.key))
+            .map((c) => (
+              <ChoiceTile key={c.key} choice={c} correct />
+            ))}
+        </div>
+      );
+    },
+    Board: ChoiceBoard,
+  };
+}
+
+// ------------------------------------------------------------------ number
+
+const sepOf = (lang: Lang) => (1.5).toLocaleString(lang).charAt(1);
+
+/** Locale digits; grouping only from 5 digits up, so years read "1969", not "1,969". */
+export function formatNumber(n: number, decimals: number, lang: Lang): string {
+  return n.toLocaleString(lang, { maximumFractionDigits: decimals, useGrouping: Math.abs(n) >= 10_000 });
+}
+
+function useNum(q: PublicQuestion) {
+  const { lang } = useLang();
+  const decimals = q.number?.decimals ?? 0;
+  const unit = q.number?.unit ? ` ${q.number.unit}` : '';
+  return (n: number) => `${formatNumber(n, decimals, lang)}${unit}`;
+}
+
+const MAX_DIGITS = 10;
+
+function NumberInput({ q, disabled, send }: Parameters<TypeUi['Input']>[0]) {
+  const t = useT();
+  const { lang } = useLang();
+  const n = q.number ?? { unit: '', decimals: 0, slider: null };
+  const fmt = useNum(q);
+  const mid = n.slider ? Math.round((n.slider.min + n.slider.max) / 2 / 10 ** -n.decimals) * 10 ** -n.decimals : 0;
+  const [slid, setSlid] = useState(mid);
+  const [text, setText] = useState('');
+  const sep = sepOf(lang);
+
+  const press = (k: string) =>
+    setText((s) => {
+      if (k === '⌫') return s.slice(0, -1);
+      if (k === '−') return s.startsWith('-') ? s.slice(1) : `-${s}`;
+      if (k === '.') return n.decimals === 0 || s.includes('.') ? s : `${s.replace(/^-?$/, (m) => `${m}0`)}.`;
+      const [, frac = ''] = s.split('.');
+      if (s.replace(/[-.]/g, '').length >= MAX_DIGITS || (s.includes('.') && frac.length >= n.decimals)) return s;
+      return s === '0' ? k : s === '-0' ? `-${k}` : s + k;
+    });
+  const value = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null;
+
+  // A physical keyboard works too (laptops, testing).
+  useEffect(() => {
+    if (n.slider) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (disabled || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') press('⌫');
+      else if (e.key === '-') press('−');
+      else if (e.key === '.' || e.key === ',') press('.');
+      else if (e.key === 'Enter' && value !== null) send(value);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (n.slider) {
+    const step = 10 ** -n.decimals;
+    return (
+      <div className="number-input">
+        <p className="hint center">{t('live_slide_number')}</p>
+        <output className="number-display">{fmt(slid)}</output>
+        <input
+          className="number-slider"
+          type="range"
+          min={n.slider.min}
+          max={n.slider.max}
+          step={step}
+          value={slid}
+          disabled={disabled}
+          onChange={(e) => setSlid(Number(e.target.value))}
+          aria-label={t('live_slide_number')}
+        />
+        <div className="row-between hint">
+          <span>{fmt(n.slider.min)}</span>
+          <span>{fmt(n.slider.max)}</span>
+        </div>
+        <button className="primary big" disabled={disabled} onClick={() => send(slid)}>
+          {t('live_submit')}
+        </button>
+      </div>
+    );
+  }
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '−', '0', n.decimals > 0 ? '.' : '⌫'];
+  return (
+    <div className="number-input">
+      <p className="hint center">{t('live_type_number')}</p>
+      <output className={`number-display ${text ? '' : 'empty'}`} aria-live="polite">
+        {text ? text.replace('.', sep) : '0'}
+        {n.unit && <span className="number-unit"> {n.unit}</span>}
+      </output>
+      <div className="keypad">
+        {keys.map((k) => (
+          <button key={k} type="button" className="key" disabled={disabled} onClick={() => press(k)} aria-label={k === '⌫' ? t('live_backspace') : undefined}>
+            {k === '.' ? sep : k}
+          </button>
+        ))}
+        {n.decimals > 0 && (
+          <button type="button" className="key wide" disabled={disabled} onClick={() => press('⌫')} aria-label={t('live_backspace')}>
+            ⌫
+          </button>
+        )}
+      </div>
+      <button className="primary big" disabled={disabled || value === null} onClick={() => value !== null && send(value)}>
+        {t('live_submit')}
+      </button>
+    </div>
+  );
+}
+
+function Histogram({ s, answer, fmt }: { s: NumberSummary; answer: number; fmt: (n: number) => string }) {
+  // Guesses outside the range get a narrow bar of their own at each end (◂ / ▸).
+  const bars = [...(s.below ? [{ key: 'below', label: '◂', count: s.below, hit: false }] : [])];
+  for (const [i, b] of s.buckets.entries()) {
+    const last = i === s.buckets.length - 1;
+    bars.push({ key: String(i), label: '', count: b.count, hit: answer >= b.from && (answer < b.to || (last && answer <= b.to)) });
+  }
+  if (s.above) bars.push({ key: 'above', label: '▸', count: s.above, hit: false });
+  const max = Math.max(1, ...bars.map((b) => b.count));
+  const lo = s.buckets[0]?.from ?? answer;
+  const hi = s.buckets[s.buckets.length - 1]?.to ?? answer;
+  // Where the answer sits along the in-range bars (the outlier bars are narrower: 0.6 of a bar).
+  const unit = 1 / (s.buckets.length + (s.below ? 0.6 : 0) + (s.above ? 0.6 : 0));
+  const at = ((s.below ? 0.6 : 0) + (hi > lo ? ((answer - lo) / (hi - lo)) * s.buckets.length : s.buckets.length / 2)) * unit * 100;
+  return (
+    <figure className="histo" aria-hidden>
+      <div className="histo-bars">
+        {bars.map((b) => (
+          <div key={b.key} className={`histo-bar ${b.hit ? 'hit' : ''} ${b.label ? 'out' : ''}`}>
+            {b.count > 0 && (
+              <span className="histo-n">
+                {b.label === '◂' && '◂ '}
+                {b.count}
+                {b.label === '▸' && ' ▸'}
+              </span>
+            )}
+            <span className="histo-fill" style={{ height: `${(b.count / max) * 100}%` }} />
+          </div>
+        ))}
+      </div>
+      <figcaption className="histo-axis hint">
+        <span>{fmt(lo)}</span>
+        <span className="histo-target" style={{ left: `${Math.min(100, Math.max(0, at))}%` }}>
+          🎯 {fmt(answer)}
+        </span>
+        <span>{fmt(hi)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function NumberBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const fmt = useNum(q);
+  const sol = (reveal?.solution ?? peek)?.kind === 'number' ? ((reveal?.solution ?? peek) as Extract<Solution, { kind: 'number' }>) : null;
+  const s = reveal?.summary.kind === 'number' ? reveal.summary : null;
+  if (!reveal || !s || !sol) {
+    return (
+      <div className={`number-board board-${variant}`}>
+        <p className="number-ask">🔢 {t('live_number_board')}</p>
+        {q.number?.slider && <p className="hint">{t('live_number_range', { min: fmt(q.number.slider.min), max: fmt(q.number.slider.max) })}</p>}
+        {sol && <p className="number-peek">✓ {fmt(sol.value)}</p>}
+      </div>
+    );
+  }
+  const medals = ['🥇', '🥈', '🥉'];
+  return (
+    <div className={`number-board board-${variant}`}>
+      <p className="number-answer">
+        <span className="hint">{t('live_correct_was')}</span>
+        <b>{fmt(sol.value)}</b>
+        {sol.tolerance > 0 && <span className="hint">{t('live_within', { n: fmt(sol.tolerance) })}</span>}
+      </p>
+      {reveal.answered > 0 && <Histogram s={s} answer={sol.value} fmt={fmt} />}
+      <div className="number-stats">
+        {s.closest.length > 0 && (
+          <ol className="closest">
+            {s.closest.map((c, i) => (
+              <li key={i}>
+                <span>{medals[i]}</span>
+                <span className="closest-name">{c.name || '—'}</span>
+                <b>{fmt(c.value)}</b>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="hint">
+          {s.median !== null && t('live_median', { n: fmt(s.median) })}
+          {s.exact > 0 && <> · 🏹 {t('live_exact_n', { n: s.exact })}</>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const numberUi: TypeUi = {
+  Input: NumberInput,
+  Locked: function Locked({ q, answer }) {
+    const fmt = useNum(q);
+    return typeof answer === 'number' ? <p className="number-display">{fmt(answer)}</p> : null;
+  },
+  Result: function Result({ q, solution, answer }) {
+    const t = useT();
+    const fmt = useNum(q);
+    if (solution.kind !== 'number') return null;
+    const off = typeof answer === 'number' ? Math.abs(answer - solution.value) : null;
+    return (
+      <div className="number-result">
+        <p className="number-display">{fmt(solution.value)}</p>
+        {typeof answer === 'number' && (
+          <p className="hint">
+            {t('live_you_said', { n: fmt(answer) })} · {off! < 1e-9 ? `🏹 ${t('live_spot_on')}` : t('live_off_by', { n: fmt(off!) })}
+          </p>
+        )}
+      </div>
+    );
+  },
+  Board: NumberBoard,
+};
+
+// ------------------------------------------------------------------- order
+
+function OrderInput({ q, order, disabled, send }: Parameters<TypeUi['Input']>[0]) {
+  const t = useT();
+  const [seq, setSeq] = useState<string[]>([]);
+  const items = choicesOf(q, useLabels(), order);
+  // Tap adds the item next; tapping a numbered one takes it (only it) back out.
+  const tap = (k: string) => setSeq((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
+  const done = items.length > 0 && seq.length === items.length;
+  return (
+    <>
+      <p className="hint center">{t('live_order_hint')}</p>
+      <div className={`tiles order-tiles ${items.some((c) => c.image) ? 'has-images' : ''}`}>
+        {items.map((c) => {
+          const at = seq.indexOf(c.key);
+          return <ChoiceTile key={c.key} choice={c} badge={at >= 0 ? at + 1 : '·'} selected={at >= 0} disabled={disabled} onClick={() => tap(c.key)} />;
+        })}
+      </div>
+      <div className="row-actions center-row">
+        <button type="button" className="ghost" disabled={disabled || !seq.length} onClick={() => setSeq([])}>
+          {t('live_clear')}
+        </button>
+        <button className="primary big" disabled={disabled || !done} onClick={() => send(seq)}>
+          {t('live_submit')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Items in a given order, numbered, with an optional per-row extra (✓/✗, % right). */
+function OrderList({ q, ids, extra, className = '' }: { q: PublicQuestion; ids: string[]; extra?: (id: string, i: number) => ReactNode; className?: string }) {
+  const byKey = new Map(choicesOf(q, useLabels()).map((c) => [c.key, c]));
+  return (
+    <ol className={`order-list ${className}`}>
+      {ids.map((id, i) => {
+        const c = byKey.get(id);
+        if (!c) return null;
+        return (
+          <li key={id} className={`opt-${c.colorIndex}`}>
+            <span className="order-pos">{i + 1}</span>
+            {c.image && <img className="order-img" src={mediaUrl(c.image)} alt="" />}
+            <span className="order-text">{c.text}</span>
+            {extra?.(id, i)}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function OrderBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const items = choicesOf(q, useLabels());
+  const solution = reveal?.solution.kind === 'order' ? reveal.solution : null;
+  const s = reveal?.summary.kind === 'order' ? reveal.summary : null;
+  if (!solution || !s || !reveal) {
+    // While open: the items as players see them; the host's peek numbers them.
+    const right = peek?.kind === 'order' ? peek.order : null;
+    return (
+      <div className={`order-board board-${variant}`}>
+        <p className="hint">↕ {t('live_order_board')}</p>
+        <div className={`tiles ${items.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && items.length > 4 ? 'many' : ''}`}>
+          {items.map((c) => (
+            <ChoiceTile key={c.key} choice={c} badge={right ? right.indexOf(c.key) + 1 : undefined} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`order-board board-${variant}`}>
+      <p className="hint">{t('live_right_order')}</p>
+      <OrderList
+        q={q}
+        ids={solution.order}
+        className="with-bars"
+        extra={(_, i) => (
+          <span className="order-right">
+            <span className="opt-bar">
+              <span style={{ width: `${pct(s.positions[i] ?? 0, reveal.answered)}%` }} />
+            </span>
+            <span className="opt-count">{t('live_position_right', { pct: pct(s.positions[i] ?? 0, reveal.answered) })}</span>
+          </span>
+        )}
+      />
+      <p className="hint">🏆 {t('live_perfect_n', { n: s.perfect })}</p>
+    </div>
+  );
+}
+
+const orderUi: TypeUi = {
+  Input: OrderInput,
+  Locked: ({ q, answer }) => (Array.isArray(answer) ? <OrderList q={q} ids={answer} /> : null),
+  Result: ({ q, solution, answer }) => {
+    if (solution.kind !== 'order') return null;
+    const mine = Array.isArray(answer) ? (answer as string[]) : null;
+    return <OrderList q={q} ids={solution.order} extra={(id, i) => mine && <span className={`order-mark ${mine[i] === id ? 'ok' : 'bad'}`}>{mine[i] === id ? '✓' : '✗'}</span>} />;
+  },
+  Board: OrderBoard,
+};
+
+// ---------------------------------------------------------------- registry
+
+export const TYPE_UIS: Record<QuestionType, TypeUi> = {
+  true_false: choiceUi({ toAnswer: (k) => k[0] === 'true', toKeys: (a) => [String(a)] }),
+  single: choiceUi({ toAnswer: (k) => k[0], toKeys: (a) => [a as string] }),
+  multi: choiceUi({ multi: true, toAnswer: (k) => k, toKeys: (a) => a as string[] }),
+  number: numberUi,
+  order: orderUi,
+};
+
+const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;
+
+export const AnswerInput = (p: Parameters<TypeUi['Input']>[0]) => {
+  const C = ui(p.q).Input;
+  return <C {...p} />;
+};
+export const LockedAnswer = (p: Parameters<TypeUi['Locked']>[0]) => {
+  const C = ui(p.q).Locked;
+  return <C {...p} />;
+};
+export const MyResult = (p: Parameters<TypeUi['Result']>[0]) => {
+  const C = ui(p.q).Result;
+  return <C {...p} />;
+};
+export const AnswerBoard = (p: Parameters<TypeUi['Board']>[0]) => {
+  const C = ui(p.q).Board;
+  return <C {...p} />;
+};

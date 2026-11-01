@@ -1,47 +1,90 @@
 import { z } from 'zod';
-import type { PlayIssue, PublicQuestion } from './common';
+import type { ChoiceSolution, ChoiceSummary } from './choice';
+import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion } from './common';
 import { multi, multiSchema } from './multi';
+import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
+import { orderSchema, orderType, type OrderSolution, type OrderSummary } from './order';
 import { single, singleSchema } from './single';
 import { trueFalse, trueFalseSchema } from './trueFalse';
 
-// The question-type registry. To add a type: write a module like ./single.ts
-// (schema, answerSchema, playIssues, grade, toPublic, keys/correctKeys/answerKeys),
-// register it here, then add its editor to client/src/questionTypes and its
-// player UI to client/src/live. Nothing else should switch on `type`.
+// The question-type registry. Each type owns its answer shape (the engine
+// stores answers as opaque JSON), how it grades, what its reveal shows
+// (`solution`) and how it sums up the room's answers (`summarize`). To add a
+// type: write a module like ./number.ts, register it here, then add its
+// editor to client/src/questionTypes and its live UI to client/src/live/types.
+// Nothing else should switch on `type`.
 export const QUESTION_TYPES = {
   true_false: trueFalse,
   single,
   multi,
+  number: numberType,
+  order: orderType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
 export const QUESTION_TYPE_IDS = Object.keys(QUESTION_TYPES) as QuestionType[];
 
-export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema]);
+export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema]);
 export type Question = z.infer<typeof questionSchema>;
 
-// The registry methods are typed per question type; these dispatchers narrow
-// once here so callers can stay generic.
-type AnyDef = {
+/** A player's answer, of whichever type (boolean, option id(s), number, item ids). */
+export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
+/** What's right: shown at the reveal (and to the host if they peek). */
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution;
+/** How the room answered: the reveal's chart, the report's breakdown. */
+export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary;
+
+/** What every type module provides (the optional parts only make sense for some). */
+interface TypeDef<Q, A> {
   schemaVersion: number;
-  answerSchema: z.ZodType;
-  playIssues(q: Question): PlayIssue[];
-  grade(q: Question, answer: unknown): number;
-  toPublic(q: Question): PublicQuestion;
-  keys(q: Question): string[];
-  correctKeys(q: Question): string[];
-  answerKeys(answer: unknown): string[];
-};
-const def = (type: QuestionType) => QUESTION_TYPES[type] as unknown as AnyDef;
+  answerSchema: z.ZodType<A>;
+  playIssues(q: Q): PlayIssue[];
+  /** The answer if it fits this question (known ids, in range…), normalised; null if not. */
+  accept(q: Q, a: A): A | null;
+  /** Fraction correct in [0, 1]. */
+  grade(q: Q, a: A): number;
+  toPublic(q: Q): PublicQuestion;
+  solution(q: Q): Solution;
+  summarize(q: Q, entries: AnswerEntry<A>[]): AnswerSummary;
+  /** The answer in words (CSV export). */
+  describe(q: Q, a: A, labels: AnswerLabels): string;
+  /** Apply `f` to every image ref inside the type's own part (options, items). */
+  mapImages(q: Q, f: (ref: string | null) => string | null): Q;
+  /** Option keys the answer picks (choice types: the "Herd mentality" award). */
+  pickedKeys?(a: A): string[];
+  /** A perfect hit (the "Bullseye" award). */
+  bullseye?(q: Q, a: A): boolean;
+  /** An answer from a stored key list (games saved before answers were opaque). */
+  fromKeys?(keys: string[]): A;
+}
+
+// The modules are typed per question type; these dispatchers narrow once
+// here so callers can stay generic.
+const def = (type: QuestionType) => QUESTION_TYPES[type] as unknown as TypeDef<Question, unknown>;
+// Every module must fit the contract (checked at compile time).
+const _check: { [K in QuestionType]: TypeDef<Extract<Question, { type: K }>, z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']>> } = QUESTION_TYPES;
+void _check;
 
 export function playIssues(q: Question): PlayIssue[] {
   return def(q.type).playIssues(q);
 }
 
-/** Fraction correct in [0, 1]; 0 for an answer of the wrong shape. */
+/**
+ * Validate a player's answer: the right shape for the type and fitting this
+ * question. Returns it normalised (wrapped, since `false` is a valid answer), or null.
+ */
+export function acceptAnswer(q: Question, answer: unknown): { answer: Answer } | null {
+  const d = def(q.type);
+  const parsed = d.answerSchema.safeParse(answer);
+  if (!parsed.success) return null;
+  const ok = d.accept(q, parsed.data);
+  return ok === null ? null : { answer: ok as Answer };
+}
+
+/** Fraction correct in [0, 1]; 0 for an answer that doesn't fit. */
 export function grade(q: Question, answer: unknown): number {
-  const parsed = def(q.type).answerSchema.safeParse(answer);
-  return parsed.success ? def(q.type).grade(q, parsed.data) : 0;
+  const a = acceptAnswer(q, answer);
+  return a ? def(q.type).grade(q, a.answer) : 0;
 }
 
 /** The player-safe view of a question (no correct answers). */
@@ -49,23 +92,50 @@ export function toPublicQuestion(q: Question): PublicQuestion {
   return def(q.type).toPublic(q);
 }
 
-/**
- * Validate a player's answer: right shape for the type, only keys that exist
- * in this question, no duplicates. Returns its tally keys, or null if invalid.
- */
-export function answerKeysIfValid(q: Question, answer: unknown): string[] | null {
-  const d = def(q.type);
-  const parsed = d.answerSchema.safeParse(answer);
-  if (!parsed.success) return null;
-  const keys = d.answerKeys(parsed.data);
-  const known = new Set(d.keys(q));
-  if (new Set(keys).size !== keys.length || !keys.every((k) => known.has(k))) return null;
-  return keys;
+export function solutionOf(q: Question): Solution {
+  return def(q.type).solution(q);
 }
 
-/** All tally keys (for zero-filled counts) and the correct ones. */
-export function answerKeysOf(q: Question): { all: string[]; correct: string[] } {
-  return { all: def(q.type).keys(q), correct: def(q.type).correctKeys(q) };
+/** Sum up the answers to a question. Entries whose answer doesn't fit are left out. */
+export function summarizeAnswers(q: Question, entries: AnswerEntry<unknown>[]): AnswerSummary {
+  const d = def(q.type);
+  return d.summarize(q, entries.filter((e) => d.answerSchema.safeParse(e.answer).success));
+}
+
+export function describeAnswer(q: Question, answer: unknown, labels: AnswerLabels): string {
+  const d = def(q.type);
+  const parsed = d.answerSchema.safeParse(answer);
+  return parsed.success ? d.describe(q, parsed.data, labels) : '';
+}
+
+/** Option keys an answer picked, or null for types without options to pick. */
+export function pickedKeys(q: Question, answer: unknown): string[] | null {
+  const d = def(q.type);
+  return d.pickedKeys ? d.pickedKeys(answer) : null;
+}
+
+export function isBullseye(q: Question, answer: unknown): boolean {
+  return def(q.type).bullseye?.(q, answer) ?? false;
+}
+
+/** Upgrade an answer stored as tally keys (before phase 11); unchanged for types that never were. */
+export function legacyAnswer(q: Question, keys: string[]): unknown {
+  return def(q.type).fromKeys?.(keys) ?? keys;
+}
+
+/** Every image ref in a question: its own and its options' / items'. */
+export function imagesOf(q: Question): string[] {
+  const refs: string[] = q.image ? [q.image] : [];
+  def(q.type).mapImages(q, (ref) => {
+    if (ref) refs.push(ref);
+    return ref;
+  });
+  return refs;
+}
+
+/** The question with `f` applied to each image ref (null removes it). */
+export function mapImages(q: Question, f: (ref: string | null) => string | null): Question {
+  return def(q.type).mapImages({ ...q, image: f(q.image) }, f);
 }
 
 export function schemaVersion(type: QuestionType): number {
@@ -73,6 +143,9 @@ export function schemaVersion(type: QuestionType): number {
 }
 
 export * from './common';
+export type { ChoiceSolution, ChoiceSummary } from './choice';
 export type { TrueFalseQuestion } from './trueFalse';
 export type { SingleQuestion } from './single';
 export type { MultiQuestion } from './multi';
+export { MAX_DECIMALS, NUMBER_LIMIT, UNIT_MAX, roundTo, type NumberQuestion, type NumberSolution, type NumberSummary } from './number';
+export { MAX_ITEMS, MIN_ITEMS, type OrderItem, type OrderQuestion, type OrderSolution, type OrderSummary } from './order';

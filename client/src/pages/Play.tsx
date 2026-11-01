@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
+import type { Answer } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
-import { ChoiceTile, CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader, answerPayload, choicesOf } from '../live/components';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader } from '../live/components';
+import { AnswerInput, LockedAnswer, MyResult } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerScreen } from '../live/Wager';
@@ -173,64 +175,42 @@ function FinalScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
   const q = game.question!;
-  const [picked, setPicked] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<LiveErrorCode | null>(null);
-  const choices = choicesOf(q, { trueLabel: t('true'), falseLabel: t('false') }, me.optionOrder);
 
-  // New question → clear local selection.
-  useEffect(() => {
-    setPicked([]);
-    setError(null);
-  }, [game.questionIndex]);
+  // New question → clear the last error.
+  useEffect(() => setError(null), [game.questionIndex]);
 
-  const send = (keys: string[]) => {
+  const send = (answer: Answer) => {
     setSending(true);
-    socket.emit('player:answer', { questionIndex: game.questionIndex, answer: answerPayload(q, keys) }, (r) => {
+    socket.emit('player:answer', { questionIndex: game.questionIndex, answer }, (r) => {
       setSending(false);
       if (!r.ok) setError(r.error);
     });
   };
 
-  if (me.myAnswer) {
+  // A view of me from the previous question says nothing about this one (yet).
+  const fresh = me.questionIndex === game.questionIndex;
+  const order = fresh ? me.optionOrder : null;
+  if (fresh && me.myAnswer !== null) {
     return (
       <section className="card center">
         <h2>{t('live_locked_in')}</h2>
-        <div className="tiles small">
-          {choices.filter((c) => me.myAnswer!.includes(c.key)).map((c) => (
-            <ChoiceTile key={c.key} choice={c} selected />
-          ))}
-        </div>
+        <LockedAnswer q={q} answer={me.myAnswer} order={order} />
         {game.wager && <WagerBadge w={game.wager} me={me} />}
         <p className="muted">{t('live_answered_count', { n: game.answeredCount, total: game.playerCount })}</p>
       </section>
     );
   }
 
-  const multi = q.type === 'multi';
   return (
     <section className="card answer-screen">
       <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />
       {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
-      {multi && <p className="hint center">{t('multi_hint')}</p>}
-      <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''}`}>
-        {choices.map((c) => (
-          <ChoiceTile
-            key={c.key}
-            choice={c}
-            selected={picked.includes(c.key)}
-            disabled={sending || game.paused}
-            onClick={() => (multi ? setPicked((p) => (p.includes(c.key) ? p.filter((k) => k !== c.key) : [...p, c.key])) : send([c.key]))}
-          />
-        ))}
-      </div>
-      {multi && (
-        <button className="primary big" disabled={!picked.length || sending || game.paused} onClick={() => send(picked)}>
-          {t('live_submit')}
-        </button>
-      )}
+      {/* Keyed by question so a half-made answer never carries over. */}
+      <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} />
       {error && <p className="field-error center">{t(`live_err_${error}`)}</p>}
     </section>
   );
@@ -245,7 +225,6 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   useEffect(() => {
     navigator.vibrate?.(verdict === 'right' ? 80 : verdict === 'partial' ? [50, 60, 50] : [30, 50, 30, 50, 30]);
   }, [game.questionIndex]);
-  const correct = q && game.reveal ? choicesOf(q, { trueLabel: t('true'), falseLabel: t('false') }).filter((c) => game.reveal!.correct.includes(c.key)) : [];
   return (
     <section className={`card center verdict verdict-${verdict}`}>
       <h2 className="verdict-title">{t(`live_verdict_${verdict}`)}</h2>
@@ -262,11 +241,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
         </p>
       )}
       <p className="hint">{t('live_correct_was')}</p>
-      <div className="tiles small">
-        {correct.map((c) => (
-          <ChoiceTile key={c.key} choice={c} correct />
-        ))}
-      </div>
+      {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       <p className="muted">{t('n_points', { n: me.score })}</p>
     </section>

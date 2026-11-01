@@ -14,7 +14,7 @@ export interface Choice {
   colorIndex: number;
 }
 
-/** Answer choices for any question type (true/false has fixed labels). */
+/** Answer choices (or items to order) of a question; true/false has fixed labels. */
 export function choicesOf(q: PublicQuestion, labels: { trueLabel: string; falseLabel: string }, order?: string[] | null): Choice[] {
   const list: Choice[] = q.options
     ? q.options.map((o, i) => ({ key: o.id, text: o.text, image: o.image, colorIndex: i }))
@@ -29,13 +29,6 @@ export function choicesOf(q: PublicQuestion, labels: { trueLabel: string; falseL
   return order.map((k) => byKey.get(k)).filter((c): c is Choice => !!c);
 }
 
-/** Turn selected tally keys into the answer payload the server expects for this type. */
-export function answerPayload(q: PublicQuestion, keys: string[]): unknown {
-  if (q.type === 'true_false') return keys[0] === 'true';
-  if (q.type === 'multi') return keys;
-  return keys[0];
-}
-
 export function ChoiceTile({
   choice,
   selected,
@@ -45,8 +38,11 @@ export function ChoiceTile({
   total,
   onClick,
   disabled,
+  badge,
 }: {
   choice: Choice;
+  /** Shown instead of the shape (Order it: the item's position). */
+  badge?: string | number;
   selected?: boolean;
   dim?: boolean;
   correct?: boolean;
@@ -58,9 +54,13 @@ export function ChoiceTile({
   const pct = count !== undefined && total ? Math.round((count / total) * 100) : 0;
   const content = (
     <>
-      <span className="tile-shape" aria-hidden>
-        {OPTION_SHAPES[choice.colorIndex]}
-      </span>
+      {badge !== undefined ? (
+        <span className="tile-badge">{badge}</span>
+      ) : (
+        <span className="tile-shape" aria-hidden>
+          {OPTION_SHAPES[choice.colorIndex]}
+        </span>
+      )}
       {choice.image && <img className="tile-img" src={mediaUrl(choice.image)} alt="" />}
       {choice.text && <span className="tile-text">{choice.text}</span>}
       {count !== undefined && (

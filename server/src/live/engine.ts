@@ -15,7 +15,7 @@ import {
   type RevealInfo,
 } from '../../../shared/protocol';
 import { isNameAllowed } from '../../../shared/names';
-import { answerKeysIfValid, answerKeysOf, grade, isWager, type Question } from '../../../shared/questionTypes';
+import { acceptAnswer, grade, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
@@ -33,7 +33,8 @@ export const COMEBACK_SHARE = 0.25;
 export const MAX_PLAYERS = PLAYER_CAP;
 
 export interface LiveAnswer {
-  keys: string[];
+  /** As the question type accepted it (opaque here). */
+  answer: Answer;
   fraction: number;
   responseMs: number;
   /** Filled in at reveal. */
@@ -335,18 +336,13 @@ function closeQuestion(g: LiveGame, now: number): void {
   const q = currentQuestion(g)!;
   const i = g.questionIndex;
   const s = g.doc.settings;
-  const { all, correct } = answerKeysOf(q);
-  const counts: Record<string, number> = Object.fromEntries(all.map((k) => [k, 0]));
   let answered = 0;
   // Before the first question everyone is tied, so there's no movement to show.
   g.prevRanks = i === 0 ? new Map() : new Map(rankings(g).map((p, r) => [p.id, r + 1]));
 
   for (const p of g.players.values()) {
     const a = p.answers.get(i);
-    if (a) {
-      answered++;
-      for (const k of a.keys) counts[k] = (counts[k] ?? 0) + 1;
-    }
+    if (a) answered++;
     const fraction = a?.fraction ?? 0;
     // Warm-up (0-point) questions don't touch streaks.
     if (q.points > 0) p.streak = fraction === 1 ? p.streak + 1 : 0;
@@ -380,7 +376,7 @@ function closeQuestion(g: LiveGame, now: number): void {
     p.ranks[i] = r + 1;
   });
 
-  g.reveal = { correct, counts, answered, explanation: q.explanation };
+  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g)), answered, explanation: q.explanation };
   g.phase = 'reveal';
   g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }
@@ -530,11 +526,11 @@ export function submitAnswer(g: LiveGame, playerId: string, questionIndex: numbe
   if (p.answers.has(questionIndex)) return err('already_answered');
   if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
   const q = currentQuestion(g)!;
-  const keys = answerKeysIfValid(q, answer);
-  if (!keys) return err('bad_request');
+  const accepted = acceptAnswer(q, answer);
+  if (!accepted) return err('bad_request');
   const limitMs = q.timeLimitSec * 1000;
   const responseMs = Math.min(limitMs, Math.max(0, now - g.openedAt! - latencyCompMs(p)));
-  p.answers.set(questionIndex, { keys, fraction: grade(q, answer), responseMs, points: 0 });
+  p.answers.set(questionIndex, { answer: accepted.answer, fraction: grade(q, accepted.answer), responseMs, points: 0 });
   g.lastActivity = now;
   maybeCloseEarly(g, now);
   return { ok: true };
@@ -563,6 +559,16 @@ export function maybeCloseEarly(g: LiveGame, now: number): void {
   const i = g.questionIndex;
   if (g.phase === 'open' && connected.every((p) => p.answers.has(i))) closeQuestion(g, now);
   else if (g.phase === 'wager' && connected.every((p) => p.bets.has(i))) enterIntro(g, now);
+}
+
+/** The answers to the current question, for the type's summary (reveal, host tally). */
+export function answerEntries(g: LiveGame) {
+  const out: { name: string; answer: Answer; fraction: number; responseMs: number }[] = [];
+  for (const p of g.players.values()) {
+    const a = p.answers.get(g.questionIndex);
+    if (a) out.push({ name: p.name, answer: a.answer, fraction: a.fraction, responseMs: a.responseMs });
+  }
+  return out;
 }
 
 export function answeredCount(g: LiveGame): number {

@@ -205,13 +205,17 @@ test('reports: a played game with stats, access control, CSV and deletion', asyn
   );
   const [q1, q2] = report.questions;
   assert.deepEqual([q1.answered, q1.correct, q1.played], [2, 1, true]);
-  assert.deepEqual(q1.options.map((o: any) => [o.key, o.text, o.correct, o.picks]), [
-    ['a', 'Alpha', false, 1],
-    ['b', 'Beta', true, 1],
+  assert.deepEqual(q1.question.options.map((o: any) => [o.id, o.text]), [
+    ['a', 'Alpha'],
+    ['b', 'Beta'],
   ]);
-  assert.deepEqual(q2.options.map((o: any) => [o.key, o.correct, o.picks]), [
-    ['true', true, 1],
-    ['false', false, 0],
+  assert.deepEqual([q1.solution, q1.summary], [
+    { kind: 'choice', correct: ['b'] },
+    { kind: 'choice', counts: { a: 1, b: 1 } },
+  ]);
+  assert.deepEqual([q2.solution, q2.summary], [
+    { kind: 'choice', correct: ['true'] },
+    { kind: 'choice', counts: { true: 1, false: 0 } },
   ]);
   assert.equal(q2.avgPoints, 1000); // no speed bonus on the true/false question
 

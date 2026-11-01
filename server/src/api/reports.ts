@@ -115,19 +115,14 @@ export function reportRoutes(deps: { db: DB; results: ResultsRepo }) {
           .map((q) => [q.index + 1, q.prompt, q.type, q.points, q.answered, q.correct, q.partial, pct(q.correct, q.answered), q.avgResponseMs, q.avgPoints]),
       ];
     }
-    const label = (qi: number, key: string) => {
-      const q = report.questions[qi];
-      if (q?.type === 'true_false') return key === 'true' ? t.true : t.false;
-      return q?.options.find((o) => o.key === key)?.text || key;
-    };
     return [
       t.answers,
-      ...results.answerRows(id).map((a) => [
+      ...results.answerRows(id, { trueLabel: t.true, falseLabel: t.false }).map((a) => [
         a.rank,
         a.name || t.forgotten(a.rank),
         a.question_index + 1,
         report.questions[a.question_index]?.prompt ?? '',
-        (JSON.parse(a.answer_json) as string[]).map((k) => label(a.question_index, k)).join(' | '),
+        a.answer,
         a.fraction >= 1 ? t.right : a.fraction > 0 ? t.partial : t.wrong,
         a.points,
         a.response_ms,

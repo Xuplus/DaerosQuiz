@@ -5,6 +5,7 @@ import { api } from '../api';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useLang, useT } from '../i18n';
 import { AwardList } from '../live/Awards';
+import { AnswerBoard } from '../live/types';
 import { mediaUrl } from '../media';
 
 const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
@@ -170,7 +171,6 @@ export function Report() {
 
 function QuestionResult({ q, hardest, secs }: { q: QuestionReport; hardest: boolean; secs: (ms: number | null) => string }) {
   const t = useT();
-  const label = (o: QuestionReport['options'][number]) => (q.type === 'true_false' ? t(o.key) : o.text || (o.image ? '🖼' : '—'));
   return (
     <li className={q.played ? '' : 'not-played'}>
       <div className="row-between">
@@ -190,20 +190,7 @@ function QuestionResult({ q, hardest, secs }: { q: QuestionReport; hardest: bool
             {q.avgPoints !== null && <> · {t('report_avg_points', { n: q.avgPoints })}</>}
           </p>
           {q.wager && <p className="hint">🎲 {t('report_wager', { ...q.wager, net: `${q.wager.net > 0 ? '+' : ''}${q.wager.net}` })}</p>}
-          <ul className="report-options">
-            {q.options.map((o) => (
-              <li key={o.key} className={o.correct ? 'correct' : ''}>
-                <span className="opt-label">
-                  {o.correct ? '✓ ' : ''}
-                  {label(o)}
-                </span>
-                <span className="opt-bar">
-                  <span style={{ width: `${pct(o.picks, q.answered)}%` }} />
-                </span>
-                <span className="opt-count">{o.picks}</span>
-              </li>
-            ))}
-          </ul>
+          <AnswerBoard q={q.question} reveal={{ solution: q.solution, summary: q.summary, answered: q.answered }} peek={null} variant="report" />
         </>
       )}
     </li>

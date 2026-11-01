@@ -110,7 +110,7 @@ test('a snapshot round-trips, and a running clock is frozen as of the snapshot',
   const back = fromSnapshot(toSnapshot(g))!;
   assert.deepEqual({ ...back, players: null }, { ...g, players: null });
   const p = back.players.get(ana.player.id)!;
-  assert.deepEqual([p.name, p.connected, p.socketId, p.answers.get(0)?.keys], ['Ana', false, null, ['b']]);
+  assert.deepEqual([p.name, p.connected, p.socketId, p.answers.get(0)?.answer], ['Ana', false, null, 'b']);
 
   // Saved 5 s into a 20 s question; restored much later: 15 s still to go once resumed.
   restoreAfterRestart(back, 6000);
@@ -166,7 +166,7 @@ test('a restart mid-question keeps the game, players, answers and time left', as
     ],
   );
   const [ana, bob] = await Promise.all(selves);
-  assert.deepEqual([ana.myAnswer, bob.myAnswer], [['b'], null]);
+  assert.deepEqual([ana.myAnswer, bob.myAnswer], ['b', null]);
 
   // The host resumes with the time that was left; Bob's answer closes the question.
   const resumed = once<HostGameState>(h, 'host:state', (s) => !s.paused);
@@ -176,7 +176,7 @@ test('a restart mid-question keeps the game, players, answers and time left', as
   const reveal = once<HostGameState>(h, 'host:state', (s) => s.phase === 'reveal');
   assert.ok((await players[1].s.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'b' })).ok);
   const rv = await reveal;
-  assert.deepEqual(rv.reveal?.counts, { a: 0, b: 2 });
+  assert.deepEqual(rv.reveal?.summary, { kind: 'choice', counts: { a: 0, b: 2 } });
   assert.ok(rv.players.every((p) => p.score > 0));
 });
 

@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { QuizFull, QuizListResponse, QuizResponse, SaveQuizResponse } from '../../../shared/api';
-import type { Question } from '../../../shared/questionTypes';
+import { mapImages } from '../../../shared/questionTypes';
 import {
   DEFAULT_SETTINGS,
   createQuizSchema,
@@ -27,12 +27,7 @@ function toFull(quiz: StoredQuiz, user: User): QuizFull {
 /** Imported quizzes may reference images that don't exist here — drop those refs. */
 function stripMissingMedia(doc: QuizDoc, missing: Set<string>): QuizDoc {
   const keep = (ref: string | null) => (ref && !missing.has(ref) ? ref : null);
-  const questions = doc.questions.map((q): Question => {
-    const image = keep(q.image);
-    if (!('options' in q)) return { ...q, image };
-    return { ...q, image, options: q.options.map((o) => ({ ...o, image: keep(o.image) })) } as Question;
-  });
-  return { ...doc, questions };
+  return { ...doc, questions: doc.questions.map((q) => mapImages(q, keep)) };
 }
 
 export function quizRoutes(deps: { db: DB; quizzes: QuizzesRepo; media: MediaRepo }) {

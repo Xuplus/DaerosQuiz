@@ -89,8 +89,8 @@ test('full flow: intro → open → answers → reveal → leaderboard/next → 
 
   assert.equal(ana.score, 1000);
   assert.equal(bob.score, 0);
-  assert.deepEqual(g.reveal?.counts, { a: 1, b: 1, c: 0 });
-  assert.deepEqual(g.reveal?.correct, ['b']);
+  assert.deepEqual(g.reveal?.summary, { kind: 'choice', counts: { a: 1, b: 1, c: 0 } });
+  assert.deepEqual(g.reveal?.solution, { kind: 'choice', correct: ['b'] });
   assert.equal(selfView(g, ana).lastResult?.points, 1000);
   assert.equal(selfView(g, bob).ahead?.name, 'Ana');
 

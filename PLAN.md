@@ -414,7 +414,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 8 ✅ | **Flames, comeback, reactions** — streak flames, comeback bonus (setting), emoji reactions on phones + presenter (§14) | Reactions batched at 2 Hz; comeback set frozen at question start; `fun.test.ts`, checked in the browser with 6 bots + a phone |
 | 9 ✅ | **Awards** — end-of-game awards, personal card on every phone, admin Awards page (rename, image, on/off) (§14) | Presenter cycles awards after the podium; reports show them; `awards.test.ts`, checked in the browser with 5 bots + a phone |
 | 10 ✅ | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports; `wager.test.ts`, checked in the browser with 5 bots + a phone |
-| 11 | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (tests); new types playable on phones |
+| 11 ✅ | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (all earlier tests pass); new types playable on phones: `types.test.ts`, checked in the browser with 3 phones + presenter + report |
 | 12 | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter |
 | 13+ | Other ideas from §13 | — |
 
@@ -634,6 +634,10 @@ The current three types keep working unchanged, and that's what the tests check.
 | 11 | **Order it** (3–6 items) | **Tap in order** (1, 2, 3…), since drag is fiddly on phones; tap again to undo | Partial credit per item in the right position, or all-or-nothing | The correct order, % who got each position right |
 | 12 | **Match pairs** (3–5 pairs) | Tap a left item, then a right one; colours show the links | Partial credit per correct pair | Correct links, % per pair |
 | 12 | **Pin on image** | Tap the image; zoom on phones; confirm button | Full points within a radius, falling off to 0 at a max distance (both set by the author, in % of the image) | All pins as dots / a heat map over the image, plus the target |
+
+**Phase 11 as built.** Each type module now owns `accept` (does the answer fit this question), `solution` and `summarize` (the reveal: choice = picks per key; number = histogram + closest 3 + median; order = right per position + perfect count) and `describe` (CSV). `RevealInfo` is `{ solution, summary, answered, explanation }`; the host gets `solution` (was `correctKeys`) and `liveSummary` (was `liveCounts`). Answers are stored as the type's own JSON in `LivePlayer.answers` and `game_answers`; migration 008 unwraps old true/false and single rows, checkpoints from before are upgraded on restore (`fromKeys`, reveal rebuilt). Reports send `question` + `solution` + `summary`, rendered by the same client `Board` as the live reveal. On the client, `live/types.tsx` (`TYPE_UIS`) is the live half of the registry. `PlayerSelf.questionIndex` fixes a race where a new question's state arrived before the player's own view. Protocol 9.
+- **Closest number:** `answer`, `tolerance`, `maxDistance`, `decimals` (0–3), `unit`, optional `slider {min, max}`; on-screen keypad (a physical keyboard works too) or a slider. The histogram covers the slider, or ± the scoring window around the answer, with outlier bars at both ends. New award: Bullseye (most spot-on guesses).
+- **Order it:** 3–6 items, partial or all-or-nothing; tap in order, tap again to take one back; items are scrambled by a seed (the question id) and never shown in the right order; per-player shuffle with the quiz setting. Herd mentality only counts types with options to pick.
 
 - **Pin answers:** coordinates are stored as 0–1 fractions of the image, so screen size doesn't matter.
 - **Pin reveal:** 50 pins is a ~1 KB message.

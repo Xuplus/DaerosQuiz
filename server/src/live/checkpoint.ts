@@ -2,15 +2,18 @@
 // live_checkpoints on each phase change (and shortly after other changes), and
 // on shutdown. On boot, recent games come back with every player offline;
 // players rejoin with their clientId, keeping name and score.
-import { quizDocSchema } from '../../../shared/schemas/quiz';
+import { legacyAnswer, solutionOf, summarizeAnswers } from '../../../shared/questionTypes';
+import { quizDocSchema, type QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
-import { MAX_PLAYERS, defaultAwardStyles, type LiveAnswer, type LiveBet, type LiveGame, type LivePlayer } from './engine';
+import { MAX_PLAYERS, answerEntries, currentQuestion, defaultAwardStyles, type LiveAnswer, type LiveBet, type LiveGame, type LivePlayer } from './engine';
 
 /** Bump when the snapshot shape changes; older snapshots are then dropped, not misread. */
 const SNAPSHOT_VERSION = 1;
 
+/** Snapshots from before phase 11 stored an answer as its tally keys. */
+type AnswerSnap = Omit<LiveAnswer, 'answer'> & { answer?: LiveAnswer['answer']; keys?: string[] };
 // `bets` is optional: snapshots from before wager questions lack it.
-type PlayerSnap = Omit<LivePlayer, 'answers' | 'bets' | 'connected' | 'socketId'> & { answers: [number, LiveAnswer][]; bets?: [number, LiveBet][] };
+type PlayerSnap = Omit<LivePlayer, 'answers' | 'bets' | 'connected' | 'socketId'> & { answers: [number, AnswerSnap][]; bets?: [number, LiveBet][] };
 type GameSnap = Omit<LiveGame, 'players' | 'banned' | 'prevRanks'> & {
   v: number;
   players: PlayerSnap[];
@@ -29,6 +32,15 @@ export function toSnapshot(g: LiveGame): string {
   return JSON.stringify(snap);
 }
 
+function answersOf(doc: QuizDoc, answers: [number, AnswerSnap][]): Map<number, LiveAnswer> {
+  return new Map(
+    answers.map(([i, { keys, answer, ...a }]) => {
+      const q = doc.questions[i];
+      return [i, { ...a, answer: answer !== undefined ? answer : q ? (legacyAnswer(q, keys ?? []) as LiveAnswer['answer']) : (keys ?? []) }];
+    }),
+  );
+}
+
 /** Rebuild a game; every player starts offline. Null if the snapshot is from another version or unreadable. */
 export function fromSnapshot(json: string): LiveGame | null {
   let s: GameSnap;
@@ -39,7 +51,7 @@ export function fromSnapshot(json: string): LiveGame | null {
   }
   if (s?.v !== SNAPSHOT_VERSION || !quizDocSchema.safeParse(s.doc).success) return null;
   const { v: _v, players, banned, prevRanks, ...rest } = s;
-  return {
+  const g: LiveGame = {
     ...rest,
     // Added after version 1 shipped: older snapshots lack it.
     maxPlayers: rest.maxPlayers ?? MAX_PLAYERS,
@@ -48,10 +60,17 @@ export function fromSnapshot(json: string): LiveGame | null {
     awards: rest.awards ?? [],
     awardIndex: rest.awardIndex ?? -1,
     wagerEndsAt: rest.wagerEndsAt ?? null,
-    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: new Map(p.answers), bets: new Map(p.bets ?? []) }])),
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };
+  // A reveal saved before phase 11 had { correct, counts }: rebuild it from the answers.
+  const q = currentQuestion(g);
+  const old: { solution?: unknown; answered: number; explanation: string } | null = g.reveal;
+  if (old && old.solution === undefined && q) {
+    g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g)), answered: old.answered, explanation: old.explanation };
+  }
+  return g;
 }
 
 export function checkpointsRepo(db: DB) {

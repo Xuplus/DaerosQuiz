@@ -3,9 +3,10 @@
 // stale browser tab (open across a deploy) is told to reload instead of
 // sending messages the new server no longer understands.
 import type { ShownAward } from './awards';
+import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 export interface HelloRequest {
   protocol: number;
@@ -60,11 +61,12 @@ export interface WagerInfo {
 /** Streaks this long or longer get a flame. */
 export const STREAK_FLAME = 3;
 
+/** The reveal of a question; `solution` and `summary` are shaped by the question type. */
 export interface RevealInfo {
-  /** Tally keys of the correct answers (option ids, or 'true'/'false'). */
-  correct: string[];
-  /** Number of players who picked each key (multi: each ticked option counts). */
-  counts: Record<string, number>;
+  /** What was right (choice: the correct tally keys; number: the value; order: the item order). */
+  solution: Solution;
+  /** How the room answered (choice: picks per key; number: a histogram; order: right per position). */
+  summary: AnswerSummary;
   answered: number;
   explanation: string;
 }
@@ -123,15 +125,20 @@ export interface QuestionResult {
 /** One player's private view (sent only to that player's sockets). */
 export interface PlayerSelf {
   playerId: string;
+  /**
+   * The question this view was made for. `game:state` for a new question can
+   * arrive just before it, so `myAnswer` / `optionOrder` only apply when it matches.
+   */
+  questionIndex: number;
   name: string;
   score: number;
   rank: number;
   streak: number;
   /** Below the median score: the comeback bonus applies to the current question. */
   comeback: boolean;
-  /** Tally keys of my answer to the current question, if I've answered. */
-  myAnswer: string[] | null;
-  /** Option ids in the order *this* player sees them (per-player shuffle). */
+  /** My answer to the current question, if I've answered (its shape depends on the type). */
+  myAnswer: Answer | null;
+  /** Option (or item) ids in the order *this* player sees them (per-player shuffle). */
   optionOrder: string[] | null;
   /** My bet on the current wager question (share in %, points staked). */
   bet: { share: number; amount: number } | null;
@@ -165,10 +172,10 @@ export interface HostPlayer {
 export interface HostGameState extends PublicGameState {
   quizId: number;
   players: HostPlayer[];
-  /** Live per-key tallies for the current question (host only while OPEN). */
-  liveCounts: Record<string, number>;
-  /** Correct keys of the current question (host only). */
-  correctKeys: string[];
+  /** The answers so far, summed up like at the reveal (host only, while OPEN). */
+  liveSummary: AnswerSummary | null;
+  /** What's right on the current question (host only: never render before REVEAL on a shared screen). */
+  solution: Solution | null;
   /** Player cap for this game. */
   maxPlayers: number;
   /** Host switch for emoji reactions (on by default). */

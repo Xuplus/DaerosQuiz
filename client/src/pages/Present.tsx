@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import type { HostGameState } from '../../../shared/protocol';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
-import { ChoiceTile, Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader, choicesOf } from '../live/components';
+import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader } from '../live/components';
+import { AnswerBoard } from '../live/types';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
@@ -126,7 +127,6 @@ export function Present() {
 function Stage({ g }: { g: HostGameState }) {
   const t = useT();
   const q = g.question;
-  const labels = { trueLabel: t('true'), falseLabel: t('false') };
 
   if (g.phase === 'lobby') {
     // Newest players first, so fresh names pop in where everyone is looking.
@@ -170,7 +170,6 @@ function Stage({ g }: { g: HostGameState }) {
 
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
-    const choices = choicesOf(q, labels);
     return (
       <div className="present-question">
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} />
@@ -179,18 +178,8 @@ function Stage({ g }: { g: HostGameState }) {
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
         {g.phase !== 'intro' && (
           <>
-            <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''} ${choices.length > 4 ? 'many' : ''}`}>
-              {choices.map((c) => (
-                <ChoiceTile
-                  key={c.key}
-                  choice={c}
-                  correct={reveal && g.reveal?.correct.includes(c.key)}
-                  dim={reveal && !g.reveal?.correct.includes(c.key)}
-                  count={reveal ? (g.reveal?.counts[c.key] ?? 0) : undefined}
-                  total={reveal ? Math.max(1, g.reveal?.answered ?? 0) : undefined}
-                />
-              ))}
-            </div>
+            {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
+            <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" />
             <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
           </>
         )}

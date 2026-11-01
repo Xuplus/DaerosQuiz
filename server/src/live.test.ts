@@ -142,8 +142,8 @@ test('full game over sockets', async () => {
   await players[1].s.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'a' });
   await players[2].s.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'b' });
   const rv = await reveal;
-  assert.deepEqual(rv.reveal?.correct, ['b']);
-  assert.deepEqual(rv.reveal?.counts, { a: 1, b: 2 });
+  assert.deepEqual(rv.reveal?.solution, { kind: 'choice', correct: ['b'] });
+  assert.deepEqual(rv.reveal?.summary, { kind: 'choice', counts: { a: 1, b: 2 } });
   const me: PlayerSelf = await bobSelf;
   assert.equal(me.lastResult?.fraction, 1);
   assert.ok(me.score > 900 && me.score <= 1000, `fast answer scores near 1000, got ${me.score}`);
@@ -172,7 +172,7 @@ test('full game over sockets', async () => {
   const q2Reveal = waitFor(h, 'host:state', (s) => s.phase === 'reveal');
   await h.timeout(2000).emitWithAck('host:next', {});
   const hostReveal: HostGameState = await q2Reveal;
-  assert.deepEqual(hostReveal.correctKeys, ['a']);
+  assert.deepEqual(hostReveal.solution, { kind: 'choice', correct: ['a'] });
 
   // Last question → podium; results are saved.
   const podium = waitFor(players[0].s, 'game:state', (s) => s.phase === 'podium');

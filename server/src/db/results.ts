@@ -1,6 +1,6 @@
 import type { GameReport, GameSummary, PlayerReport, QuestionReport } from '../../../shared/api';
 import type { GameAward } from '../../../shared/awards';
-import { answerKeysOf, isWager, toPublicQuestion } from '../../../shared/questionTypes';
+import { describeAnswer, isWager, solutionOf, summarizeAnswers, toPublicQuestion, type AnswerLabels } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { rankings, type LiveGame } from '../live/engine';
 import type { DB } from './index';
@@ -39,7 +39,7 @@ export function saveResults(db: DB, g: LiveGame): number {
     rankings(g).forEach((p, i) => {
       player.run(gameId, p.id, p.name, p.score, i + 1, p.correctCount);
       for (const [qi, a] of p.answers) {
-        if (qi < played) answer.run(gameId, qi, p.id, JSON.stringify(a.keys), a.fraction, a.points, a.responseMs);
+        if (qi < played) answer.run(gameId, qi, p.id, JSON.stringify(a.answer), a.fraction, a.points, a.responseMs);
       }
       // Only settled bets above 0 (a bet on a question that was never revealed changed nothing).
       for (const [qi, b] of p.bets) {
@@ -133,6 +133,7 @@ export function resultsRepo(db: DB) {
         share: number;
         delta: number;
       }[];
+      const names = new Map(players.map((p) => [p.player_key, p.name]));
       const sum = (xs: { delta: number }[]) => xs.reduce((n, w) => n + w.delta, 0);
 
       const wagerSummary = (ws: typeof wagers) => ({
@@ -143,10 +144,7 @@ export function resultsRepo(db: DB) {
       });
       const questions = doc.questions.map((q, index): QuestionReport => {
         const mine = answers.filter((a) => a.question_index === index);
-        const picks = new Map<string, number>();
-        for (const a of mine) for (const k of JSON.parse(a.answer_json) as string[]) picks.set(k, (picks.get(k) ?? 0) + 1);
-        const keys = answerKeysOf(q);
-        const pub = toPublicQuestion(q);
+        const entries = mine.map((a) => ({ name: names.get(a.player_key) ?? '', answer: JSON.parse(a.answer_json) as unknown, fraction: a.fraction, responseMs: a.response_ms }));
         return {
           index,
           type: q.type,
@@ -155,10 +153,9 @@ export function resultsRepo(db: DB) {
           points: q.points,
           timeLimitSec: q.timeLimitSec,
           played: index < game.questionsPlayed,
-          options: keys.all.map((key) => {
-            const o = pub.options?.find((x) => x.id === key);
-            return { key, text: o?.text ?? '', image: o?.image ?? null, correct: keys.correct.includes(key), picks: picks.get(key) ?? 0 };
-          }),
+          question: toPublicQuestion(q),
+          solution: solutionOf(q),
+          summary: summarizeAnswers(q, entries),
           answered: mine.length,
           correct: mine.filter((a) => a.fraction >= 1).length,
           partial: mine.filter((a) => a.fraction > 0 && a.fraction < 1).length,
@@ -181,20 +178,25 @@ export function resultsRepo(db: DB) {
           wagerNet: bets.length ? sum(bets) : null,
         };
       });
-      const names = new Map(players.map((p) => [p.player_key, p.name]));
       const awards = (JSON.parse(awards_json ?? '[]') as GameAward[]).map((a) => ({ ...a, winner: names.get(a.playerId) ?? '' }));
       return { game, questions, players: playerReports, awards };
     },
 
-    /** Every answer, one row per player × question, for the CSV export. */
-    answerRows(id: number) {
-      return db
+    /** Every answer, one row per player × question, put into words for the CSV export. */
+    answerRows(id: number, labels: AnswerLabels) {
+      const { quiz_snapshot_json } = db.prepare('SELECT quiz_snapshot_json FROM games WHERE id = ?').get(id) as { quiz_snapshot_json: string };
+      const doc = JSON.parse(quiz_snapshot_json) as QuizDoc;
+      const rows = db
         .prepare(
           `SELECT p.final_rank AS rank, p.name, a.question_index, a.answer_json, a.fraction, a.points, a.response_ms
            FROM game_answers a JOIN game_players p ON p.game_id = a.game_id AND p.player_key = a.player_key
            WHERE a.game_id = ? ORDER BY p.final_rank, a.question_index`,
         )
         .all(id) as { rank: number; name: string; question_index: number; answer_json: string; fraction: number; points: number; response_ms: number }[];
+      return rows.map(({ answer_json, ...r }) => {
+        const q = doc.questions[r.question_index];
+        return { ...r, answer: q ? describeAnswer(q, JSON.parse(answer_json), labels) : '' };
+      });
     },
 
     delete(id: number): void {

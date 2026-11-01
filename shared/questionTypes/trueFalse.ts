@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { choiceParts } from './choice';
 import { baseFields, commonIssues, publicBase, type PlayIssue, type PublicQuestion } from './common';
 
 // True/False: fixed labels, so no options array — just which answer is right.
@@ -20,9 +21,14 @@ export const trueFalse = {
   grade(q: TrueFalseQuestion, answer: boolean): number {
     return answer === q.answer ? 1 : 0;
   },
+  mapImages: (q: TrueFalseQuestion) => q,
   toPublic: (q: TrueFalseQuestion): PublicQuestion => publicBase(q),
-  /** Keys used to tally answers and mark the correct ones at reveal. */
-  keys: (_q: TrueFalseQuestion) => ['true', 'false'],
-  correctKeys: (q: TrueFalseQuestion) => [String(q.answer)],
-  answerKeys: (answer: boolean) => [String(answer)],
+  // Tally keys are 'true' / 'false'.
+  ...choiceParts<TrueFalseQuestion, boolean>({
+    keys: () => ['true', 'false'],
+    correctKeys: (q) => [String(q.answer)],
+    toKeys: (a) => [String(a)],
+    fromKeys: (keys) => keys[0] === 'true',
+    label: (_q, key, l) => (key === 'true' ? l.trueLabel : l.falseLabel),
+  }),
 };

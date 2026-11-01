@@ -1,5 +1,5 @@
 import type { QuizSummary } from '../../../shared/api';
-import { schemaVersion, type Question, type QuestionType } from '../../../shared/questionTypes';
+import { imagesOf, schemaVersion, type Question, type QuestionType } from '../../../shared/questionTypes';
 import { DEFAULT_SETTINGS, quizSettingsSchema, type QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from './index';
 
@@ -44,14 +44,9 @@ function loadQuestion(row: QuestionRow): Question {
   return data;
 }
 
-/** Every image a quiz references (question + option images). */
+/** Every image a quiz references (question images and those inside options / items). */
 export function mediaRefsOf(doc: QuizDoc): string[] {
-  const refs = new Set<string>();
-  for (const q of doc.questions) {
-    if (q.image) refs.add(q.image);
-    if ('options' in q) for (const o of q.options) if (o.image) refs.add(o.image);
-  }
-  return [...refs];
+  return [...new Set(doc.questions.flatMap(imagesOf))];
 }
 
 export function quizzesRepo(db: DB) {
