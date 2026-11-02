@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import type { Answer } from '../../../shared/questionTypes';
+import { mediaUrl } from '../media';
 import { useT } from '../i18n';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader } from '../live/components';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage } from '../live/types';
@@ -240,6 +241,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           🎲 {r.wager.delta > 0 ? t('wager_won', { n: r.wager.delta }) : t('wager_lost', { n: -r.wager.delta })}
         </p>
       )}
+      {/* A picture reveal: now players get to see the picture. */}
+      {q?.reveal && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
       <p className="hint">{t('live_correct_was')}</p>
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}

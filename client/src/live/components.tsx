@@ -5,6 +5,8 @@ import { useT } from '../i18n';
 import { mediaUrl } from '../media';
 import { OPTION_SHAPES } from '../questionTypes';
 import { serverNow } from '../socket';
+import type { RevealClock } from '../../../shared/reveal';
+import { LiveReveal } from './Reveal';
 
 /** One answer tile. `colorIndex` follows the option's position in the quiz, not the (shuffled) display order. */
 export interface Choice {
@@ -107,8 +109,26 @@ export function Countdown({ endsAt, totalMs, pausedAt }: { endsAt: number; total
   );
 }
 
-/** `image={false}` when the answer area shows the picture itself (Pin on image). */
-export function QuestionHeader({ q, index, count, image = true }: { q: PublicQuestion; index: number; count: number; image?: boolean }) {
+/**
+ * `image={false}` when the answer area shows the picture itself (Pin on image).
+ * A picture reveal follows `clock` (the game state; `clear` shows it all, e.g. the
+ * host peeking); players get no image until the reveal, so they're sent to the big screen.
+ */
+export function QuestionHeader({
+  q,
+  index,
+  count,
+  image = true,
+  clock,
+  clear,
+}: {
+  q: PublicQuestion;
+  index: number;
+  count: number;
+  image?: boolean;
+  clock?: RevealClock;
+  clear?: boolean;
+}) {
   const t = useT();
   return (
     <div className="live-question">
@@ -117,7 +137,8 @@ export function QuestionHeader({ q, index, count, image = true }: { q: PublicQue
         {q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
-      {image && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
+      {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <img className="live-image" src={mediaUrl(q.image)} alt="" />)}
+      {q.reveal && !q.image && <p className="reveal-hidden">👀 {t('reveal_watch_screen')}</p>}
     </div>
   );
 }

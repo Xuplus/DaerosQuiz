@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
-import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion } from './common';
+import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion, RevealSettings } from './common';
 import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
 import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
@@ -62,6 +62,8 @@ interface TypeDef<Q, A> {
   distance?(q: Q, a: A): number;
   /** An answer from a stored key list (games saved before answers were opaque). */
   fromKeys?(keys: string[]): A;
+  /** The question's image is the answer area (Pin on image): headers don't repeat it and it's never hidden. */
+  ownsImage?: true;
 }
 
 // The modules are typed per question type; these dispatchers narrow once
@@ -93,9 +95,24 @@ export function grade(q: Question, answer: unknown): number {
   return a ? def(q.type).grade(q, a.answer) : 0;
 }
 
-/** The player-safe view of a question (no correct answers). */
+/**
+ * The player-safe view of a question (no correct answers). With a picture
+ * reveal it still carries the image: views.ts withholds it from players until the reveal.
+ */
 export function toPublicQuestion(q: Question): PublicQuestion {
-  return def(q.type).toPublic(q);
+  const pub = def(q.type).toPublic(q);
+  const reveal = revealOf(q);
+  return reveal ? { ...pub, reveal } : pub;
+}
+
+/** Whether the type's image is its answer area (Pin on image). */
+export function ownsImage(type: string): boolean {
+  return type in QUESTION_TYPES && def(type as QuestionType).ownsImage === true;
+}
+
+/** The question's picture reveal, if it has one that applies (an image, and a type that doesn't answer on it). */
+export function revealOf(q: Question): RevealSettings | null {
+  return q.image && q.reveal && !ownsImage(q.type) ? q.reveal : null;
 }
 
 export function solutionOf(q: Question): Solution {
@@ -162,4 +179,4 @@ export type { MultiQuestion } from './multi';
 export { MAX_DECIMALS, NUMBER_LIMIT, UNIT_MAX, roundTo, type NumberQuestion, type NumberSolution, type NumberSummary } from './number';
 export { MAX_ITEMS, MIN_ITEMS, type OrderItem, type OrderQuestion, type OrderSolution, type OrderSummary } from './order';
 export { MAX_PAIRS, MIN_PAIRS, type MatchPair, type MatchQuestion, type MatchSide, type MatchSolution, type MatchSummary } from './match';
-export { pinDistance, type PinQuestion, type PinSolution, type PinSummary, type Point } from './pin';
+export { pinDistance, type PinQuestion, type PinSolution, type PinSummary } from './pin';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { baseFields, commonIssues, publicBase, type AnswerEntry, type PlayIssue, type PublicQuestion } from './common';
+import { baseFields, commonIssues, pointSchema, publicBase, type AnswerEntry, type PlayIssue, type Point, type PublicQuestion } from './common';
 
 // Pin on image: players tap a spot on the question's image. Full points
 // within `radius` of the target, falling off linearly to 0 at `maxDistance`.
@@ -12,10 +12,6 @@ import { baseFields, commonIssues, publicBase, type AnswerEntry, type PlayIssue,
 export const CLOSEST_PINS = 3;
 /** Pins sent at the reveal are rounded to this many decimals (0.1% of the image: plenty, and small). */
 const PIN_DECIMALS = 3;
-
-const frac = z.number().finite().min(0).max(1);
-export const pointSchema = z.object({ x: frac, y: frac });
-export type Point = z.infer<typeof pointSchema>;
 
 export const pinSchema = z.object({
   ...baseFields,
@@ -65,6 +61,8 @@ export const pinType = {
   schemaVersion: 1,
   schema: pinSchema,
   answerSchema: pointSchema,
+  /** The image is where players answer: it's never hidden by a picture reveal. */
+  ownsImage: true as const,
   playIssues(q: PinQuestion): PlayIssue[] {
     const issues = commonIssues(q);
     if (!q.image) issues.push({ code: 'need_image' });

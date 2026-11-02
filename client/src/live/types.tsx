@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Answer, AnswerSummary, NumberSummary, Point, PublicOption, PublicQuestion, QuestionType, Solution } from '../../../shared/questionTypes';
+import { ownsImage, type Answer, type AnswerSummary, type NumberSummary, type Point, type PublicOption, type PublicQuestion, type QuestionType, type Solution } from '../../../shared/questionTypes';
 import { useLang, useT, type Lang } from '../i18n';
 import { mediaUrl } from '../media';
 import { ChoiceTile, choicesOf, type Choice } from './components';
@@ -29,8 +29,6 @@ export interface TypeUi {
    * the reveal. `peek` is the host's own "show answer" (never on the presenter).
    */
   Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant }): ReactNode;
-  /** The type draws the question's image itself (Pin on image), so headers leave it out. */
-  ownsImage?: boolean;
 }
 export type BoardVariant = 'present' | 'host' | 'report';
 
@@ -751,7 +749,6 @@ const pinUi: TypeUi = {
     return <PinCanvas image={q.image} aspect={aspectOf(q)} target={solution.target} rings={ringsOf(solution.target, solution.radius)} mine={isPoint(answer) ? answer : null} />;
   },
   Board: PinBoard,
-  ownsImage: true,
 };
 
 // ---------------------------------------------------------------- registry
@@ -768,8 +765,8 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
 
 const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;
 
-/** Whether a question header should show the question's image (not when the type draws it). */
-export const headerShowsImage = (q: PublicQuestion) => !ui(q).ownsImage;
+/** Whether a question header should show the question's image (not when the type draws it: `ownsImage` in the shared registry). */
+export const headerShowsImage = (q: PublicQuestion) => !ownsImage(q.type);
 
 export const AnswerInput = (p: Parameters<TypeUi['Input']>[0]) => {
   const C = ui(p.q).Input;

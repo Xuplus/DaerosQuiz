@@ -19,6 +19,66 @@ export const MIN_OPTIONS = 2;
 /** Wager hint length (shown instead of the prompt while players bet). */
 export const WAGER_HINT_MAX = 60;
 
+const frac = z.number().finite().min(0).max(1);
+/** A spot on an image, as 0–1 fractions of its width and height. */
+export const pointSchema = z.object({ x: frac, y: frac });
+export type Point = z.infer<typeof pointSchema>;
+
+/**
+ * Picture reveal: the question's image starts hidden and clears up while the
+ * question is open ("who is this?"). One setting per effect, all kept, so
+ * switching effects back and forth loses nothing. The maths is in shared/reveal.ts.
+ */
+export const REVEAL_EFFECTS = ['pixelate', 'zoom', 'blocks', 'blur', 'spotlight', 'tiles'] as const;
+export type RevealEffect = (typeof REVEAL_EFFECTS)[number];
+/** In which order squares (blocks) are uncovered or tiles (tiles) go back to their place. */
+export const REVEAL_PATTERNS = ['random', 'spiral', 'center', 'rows', 'columns', 'diagonal'] as const;
+export type RevealPattern = (typeof REVEAL_PATTERNS)[number];
+export const REVEAL_LIMITS = {
+  until: { min: 0.25, max: 1 },
+  pixels: { min: 3, max: 48 },
+  zoom: { min: 1.5, max: 20 },
+  grid: { min: 3, max: 16 },
+  tiles: { min: 2, max: 8 },
+  blur: { min: 0.005, max: 0.15 },
+  radius: { min: 0.02, max: 0.5 },
+} as const;
+const within = (k: keyof typeof REVEAL_LIMITS) => z.number().min(REVEAL_LIMITS[k].min).max(REVEAL_LIMITS[k].max);
+export const revealSchema = z.object({
+  effect: z.enum(REVEAL_EFFECTS),
+  /** Share of the answer time after which the picture is fully visible. */
+  until: within('until'),
+  /** Pixelate: pixels across at the start. */
+  pixels: within('pixels').int(),
+  /** Zoom: magnification at the start. */
+  zoom: within('zoom'),
+  /** Zoom and spotlight: the spot they start from. */
+  focus: pointSchema,
+  /** Blocks: squares across. */
+  grid: within('grid').int(),
+  /** Tiles: tiles across. */
+  tiles: within('tiles').int(),
+  pattern: z.enum(REVEAL_PATTERNS),
+  /** Blur: radius at the start, as a share of the image width. */
+  blur: within('blur'),
+  /** Spotlight: circle radius at the start, as a share of the image's longer side. */
+  radius: within('radius'),
+});
+export type RevealSettings = z.infer<typeof revealSchema>;
+
+export const defaultReveal = (): RevealSettings => ({
+  effect: 'pixelate',
+  until: 0.8,
+  pixels: 8,
+  zoom: 8,
+  focus: { x: 0.5, y: 0.5 },
+  grid: 8,
+  tiles: 4,
+  pattern: 'random',
+  blur: 0.06,
+  radius: 0.08,
+});
+
 /**
  * Fields every question has. The schema is the *draft* shape — what autosave
  * accepts while the host is still typing (empty prompt, no correct answer…).
@@ -38,6 +98,8 @@ export const baseFields = {
   wager: z.boolean().optional(),
   /** Shown while players bet, instead of the prompt (e.g. "History"). */
   hint: z.string().max(WAGER_HINT_MAX).optional(),
+  /** Picture reveal (needs an image; ignored by types whose image is the answer area). */
+  reveal: revealSchema.nullable().optional(),
 };
 
 /** A wager only makes sense when the question is worth points. */
@@ -86,6 +148,11 @@ export interface PublicQuestion {
   match?: { left: PublicOption[]; right: PublicOption[] };
   /** Pin on image: the image's width / height (the image is the question's own). */
   pin?: { aspect: number };
+  /**
+   * Picture reveal: how the image clears up. Players get `image: null` until the
+   * reveal (the clear picture would give the answer away); the big screen shows it.
+   */
+  reveal?: RevealSettings;
 }
 
 export function publicBase(q: { type: string; prompt: string; image: string | null; timeLimitSec: number; points: number }): PublicQuestion {

@@ -670,6 +670,36 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .present .order-list { max-width: 1100px; gap: 1vh; }
 .present .order-img { width: 6vh; height: 6vh; }
 
+/* Picture reveal (live/Reveal.tsx): the image box, and what each effect lays over it */
+.reveal {
+  position: relative; width: 100%; max-width: calc(var(--reveal-h, 40vh) * var(--aspect, 1.78)); margin: 0 auto;
+  border-radius: 10px; overflow: hidden; background: #000; user-select: none; -webkit-user-select: none;
+}
+.reveal > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.reveal-zoom > img { transform-origin: 0 0; }
+.reveal.clear > img { transition: transform 0.8s ease-out, filter 0.8s ease-out; }
+.reveal.pickable { cursor: crosshair; }
+.reveal-layer, .reveal-cover { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.reveal-cover { background: #000; }
+.reveal-blocks-grid { display: grid; }
+.reveal-blocks-grid span { background: #0b0d16; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07); transition: opacity 0.45s ease-out; }
+.reveal-blocks-grid span.off { opacity: 0; }
+.reveal-tile { position: absolute; transition: left 0.6s ease-in-out, top 0.6s ease-in-out; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7); }
+.reveal-tile.home { box-shadow: none; }
+.reveal-marker {
+  position: absolute; width: 26px; height: 26px; transform: translate(-50%, -50%); pointer-events: none; border-radius: 50%;
+  border: 2px solid #fff; box-shadow: 0 0 0 2px var(--accent), 0 0 6px #000;
+}
+.reveal-marker::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; }
+.reveal-hidden { margin: 4px auto 0; padding: 14px 16px; border-radius: 10px; border: 1px dashed var(--line); color: var(--muted); max-width: 420px; }
+.present .reveal { --reveal-h: 40vh; }
+.reveal-editor .reveal { --reveal-h: 46vh; }
+.reveal-effects { display: flex; flex-wrap: wrap; gap: 6px; }
+.reveal-effects button { font-size: 13px; }
+.reveal-effects button.active { background: var(--accent); color: var(--bg); font-weight: 700; }
+.reveal-preview { display: flex; align-items: center; gap: 10px; }
+.reveal-preview input { flex: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
