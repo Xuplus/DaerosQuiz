@@ -20,6 +20,7 @@ const baseOf = (q?: Question) => ({
   explanation: q?.explanation ?? '',
   wager: q?.wager ?? false,
   hint: q?.hint ?? '',
+  reveal: q?.reveal ?? null,
 });
 
 export function newQuestion(type: QuestionType = 'single'): Question {

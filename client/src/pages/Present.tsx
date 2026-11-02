@@ -172,7 +172,7 @@ function Stage({ g }: { g: HostGameState }) {
     const reveal = g.phase === 'reveal';
     return (
       <div className="present-question">
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={g} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}

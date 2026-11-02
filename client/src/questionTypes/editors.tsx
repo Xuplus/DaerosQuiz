@@ -13,6 +13,7 @@ import {
   QUESTION_TYPE_IDS,
   TIME_LIMITS,
   WAGER_HINT_MAX,
+  ownsImage,
   playIssues,
   roundTo,
   type MatchPair,
@@ -32,6 +33,7 @@ import {
 import { scoreAnswer } from '../../../shared/scoring';
 import { ImagePicker } from '../ImagePicker';
 import { PinCanvas } from '../live/Pin';
+import { RevealEditor } from './RevealEditor';
 import { useT } from '../i18n';
 import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, blankPair, convertQuestion, listOf } from './index';
 
@@ -99,6 +101,7 @@ export function QuestionEditor({
         onChange={(e) => set('prompt', e.target.value)}
       />
       <ImagePicker value={q.image} onChange={(ref) => set('image', ref)} />
+      {q.image && !ownsImage(q.type) && <RevealEditor image={q.image} reveal={q.reveal} timeLimitSec={q.timeLimitSec} onChange={(r) => set('reveal', r)} />}
 
       <TypeEditor q={q} onChange={onChange} />
 

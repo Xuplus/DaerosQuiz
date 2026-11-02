@@ -18,6 +18,9 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
   let question = q && SHOWS_QUESTION.has(g.phase) ? toPublicQuestion(q) : null;
   // During the read-only intro, players see the question but not the answers.
   if (question && g.phase === 'intro') question = { ...question, options: undefined, match: undefined };
+  // Picture reveal: the clear picture would give the answer away, so players only
+  // get it at the reveal. The big screen (host view) shows it clearing up.
+  if (question?.reveal && (g.phase === 'intro' || g.phase === 'open')) question = { ...question, image: null };
   return {
     pin: g.pin,
     title: g.title,

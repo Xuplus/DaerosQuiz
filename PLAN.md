@@ -416,7 +416,8 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 10 ✅ | **Wager questions** — per-question flag, `wager` phase, bet modifier (§14) | Bets survive a restart; won/lost bets in reports; `wager.test.ts`, checked in the browser with 5 bots + a phone |
 | 11 ✅ | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (all earlier tests pass); new types playable on phones: `types.test.ts`, checked in the browser with 3 phones + presenter + report |
 | 12 ✅ | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter: `matchPin.test.ts`, checked in the browser with 14 bots + 3 phones + presenter + report |
-| 13+ | Other ideas from §13 | — |
+| 13 ✅ | **Picture reveal** — a setting on any question with a picture: pixelated, zoomed in, blocked out, blurred, spotlight, shuffled tiles (§13) | Phones never get the picture before the reveal; same frame on every screen, follows pause and restart: `reveal.test.ts`, checked in the browser (editor preview + presenter + host + phone) |
+| 14+ | Other ideas from §13 | — |
 
 ---
 
@@ -478,6 +479,9 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 - **Order it** — put items in sequence; partial credit per correct position → phase 11 (§14).
 - **Match pairs** — connect left column to right column → done in phase 12 (§14).
 - **Pin on image** — tap a map/photo; points by distance to the target → done in phase 12 (§14).
+- **Picture reveal** — "who/where is this?": the picture starts hidden and clears up
+  while players answer → done in phase 13 (below). A setting, not a type, so it
+  works with single choice, closest number ("what year?") and the rest.
 - **Poll / opinion** — no correct answer, no points; shows live results or a
   word cloud. Great icebreakers.
 - **Majority wins** — points for picking what most players picked (pure social fun).
@@ -646,3 +650,31 @@ The current three types keep working unchanged, and that's what the tests check.
 - **Pin answers:** coordinates are stored as 0–1 fractions of the image, so screen size doesn't matter.
 - **Pin reveal:** 50 pins is a ~1 KB message.
 - **Editor:** Pin on image is the heaviest one (placing the target and radius on the image), so it goes last.
+
+### Phase 13 as built — Picture reveal
+
+Protocol 11. An optional `reveal` on any question with an image (not on types that
+draw their own image, i.e. Pin on image: registry flag `ownsImage`). Settings:
+`effect`, `until` (share of the answer time at which the picture is clear, 25–100 %)
+and per effect:
+
+| Effect | What it does | Parameters |
+|---|---|---|
+| Pixelated | Starts as a few big pixels, resolution grows | `pixels` across at the start (3–48) |
+| Zoomed in | Starts zoomed on a spot, zooms out | `zoom` (1.5–20×), `focus` (tap the preview) |
+| Blocked out | Black squares taken away one by one | `grid` columns (3–16), `pattern` |
+| Blurred | Starts out of focus, sharpens | `blur` (0.5–15 % of the width) |
+| Spotlight | Dark except a circle that grows from a spot | `radius` (2–50 %), `focus` |
+| Shuffled tiles | The picture cut up and shuffled; tiles slide back | `tiles` columns (2–8), `pattern` |
+
+Patterns: random, spiral (middle last), from the centre, rows, columns, diagonal.
+
+- **Anti-cheat:** player views carry no image during intro/open on a reveal
+  question (phones show "look at the big screen"); they get it at the reveal.
+  The host screen gets it but draws the effect too (it may be projected); peek
+  shows it clear.
+- **Same frame everywhere:** progress comes from the server clock (`openedAt`,
+  `closesAt`, `pausedAt`), so pause, resume and a restart pick up where it was.
+  Random patterns are seeded by the image ref. Maths in `shared/reveal.ts`,
+  drawing in `client/src/live/Reveal.tsx`, editor (with a scrub/play preview) in
+  `client/src/questionTypes/RevealEditor.tsx`.
