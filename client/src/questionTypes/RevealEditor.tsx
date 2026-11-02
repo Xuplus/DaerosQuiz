@@ -14,6 +14,15 @@ export const REVEAL_ICON: Record<RevealEffect, string> = {
 
 /** Effects that start from a spot the author picks on the picture. */
 const FOCUSED: RevealEffect[] = ['zoom', 'spotlight'];
+/**
+ * Zoom runs 1.5–100×, so its slider is logarithmic (equal steps = equal ratios,
+ * the low end stays usable), snapped to ½ below 10× and whole numbers above.
+ */
+const LOG_ZOOM = { min: Math.log(REVEAL_LIMITS.zoom.min), max: Math.log(REVEAL_LIMITS.zoom.max) };
+const snapZoom = (z: number) => {
+  const n = z < 10 ? Math.round(z * 2) / 2 : Math.round(z);
+  return Math.min(REVEAL_LIMITS.zoom.max, Math.max(REVEAL_LIMITS.zoom.min, n));
+};
 /** The preview plays at most this long, whatever the time limit. */
 const PREVIEW_MS = 8000;
 
@@ -117,7 +126,14 @@ export function RevealEditor({
         {reveal.effect === 'zoom' && (
           <label>
             {t('reveal_zoom_n', { n: reveal.zoom })}
-            {range('zoom', reveal.zoom, 0.5)}
+            <input
+              type="range"
+              min={LOG_ZOOM.min}
+              max={LOG_ZOOM.max}
+              step={0.005}
+              value={Math.log(reveal.zoom)}
+              onChange={(e) => set({ zoom: snapZoom(Math.exp(Number(e.target.value))) })}
+            />
           </label>
         )}
         {reveal.effect === 'blocks' && (

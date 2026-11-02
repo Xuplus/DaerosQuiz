@@ -653,7 +653,7 @@ The current three types keep working unchanged, and that's what the tests check.
 
 ### Phase 13 as built — Picture reveal
 
-Protocol 11. An optional `reveal` on any question with an image (not on types that
+Protocol 12 (11 at first). An optional `reveal` on any question with an image (not on types that
 draw their own image, i.e. Pin on image: registry flag `ownsImage`). Settings:
 `effect`, `until` (share of the answer time at which the picture is clear, 25–100 %)
 and per effect:
@@ -661,7 +661,7 @@ and per effect:
 | Effect | What it does | Parameters |
 |---|---|---|
 | Pixelated | Starts as a few big pixels, resolution grows | `pixels` across at the start (3–48) |
-| Zoomed in | Starts zoomed on a spot, zooms out | `zoom` (1.5–20×), `focus` (tap the preview) |
+| Zoomed in | Starts zoomed on a spot, zooms out | `zoom` (1.5–100×, logarithmic slider), `focus` (tap the preview) |
 | Blocked out | Black squares taken away one by one | `grid` columns (3–16), `pattern` |
 | Blurred | Starts out of focus, sharpens | `blur` (0.5–15 % of the width) |
 | Spotlight | Dark except a circle that grows from a spot | `radius` (2–50 %), `focus` |
@@ -669,10 +669,14 @@ and per effect:
 
 Patterns: random, spiral (middle last), from the centre, rows, columns, diagonal.
 
-- **Anti-cheat:** player views carry no image during intro/open on a reveal
-  question (phones show "look at the big screen"); they get it at the reveal.
-  The host screen gets it but draws the effect too (it may be projected); peek
-  shows it clear.
+- **No big screen needed:** phones get the picture and draw the same effect
+  (also after answering, so players watch it clear up). The first version kept
+  the image from phones until the reveal, but that made a big screen
+  mandatory; a determined player could now pull the file from the network tab,
+  which we accept. The host screen draws the effect too (it may be projected);
+  peek shows it clear.
+- **Pixelate:** pixel rows follow the columns with no cap (`pixelRows`), so pixels
+  stay square up to full resolution.
 - **Same frame everywhere:** progress comes from the server clock (`openedAt`,
   `closesAt`, `pausedAt`), so pause, resume and a restart pick up where it was.
   Random patterns are seeded by the image ref. Maths in `shared/reveal.ts`,

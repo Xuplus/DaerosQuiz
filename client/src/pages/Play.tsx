@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
+import { LiveReveal } from '../live/Reveal';
 import { useT } from '../i18n';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader } from '../live/components';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage } from '../live/types';
@@ -112,7 +113,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     case 'intro':
       return (
         <section className="card center">
-          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} />}
+          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} />}
           <p className="muted">{t('live_get_ready')}</p>
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
@@ -198,6 +199,8 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       <section className="card center">
         <h2>{t('live_locked_in')}</h2>
         <LockedAnswer q={q} answer={me.myAnswer} order={order} />
+        {/* Answered already: the picture keeps clearing up, to see if it was right. */}
+        {q.reveal && q.image && <LiveReveal image={q.image} reveal={q.reveal} clock={game} />}
         {game.wager && <WagerBadge w={game.wager} me={me} />}
         <p className="muted">{t('live_answered_count', { n: game.answeredCount, total: game.playerCount })}</p>
       </section>
@@ -206,7 +209,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} />
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={game} />
       {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
@@ -241,7 +244,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           🎲 {r.wager.delta > 0 ? t('wager_won', { n: r.wager.delta }) : t('wager_lost', { n: -r.wager.delta })}
         </p>
       )}
-      {/* A picture reveal: now players get to see the picture. */}
+      {/* A picture reveal: the whole picture, clear. */}
       {q?.reveal && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
       <p className="hint">{t('live_correct_was')}</p>
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}

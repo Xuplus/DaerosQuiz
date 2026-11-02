@@ -39,6 +39,9 @@ export function pixelsAt(r: RevealSettings, p: number): number | null {
   return n >= MAX_PIXELS ? null : n;
 }
 
+/** Pixelate: rows for `cols` pixels across, so pixels stay square (no cap: they go up to full resolution). */
+export const pixelRows = (cols: number, aspect: number) => Math.max(1, Math.round(cols / aspect));
+
 /** Zoom: magnification and the window shown (fractions of the image), centred on the focus where it can be. */
 export function zoomAt(r: RevealSettings, p: number): { scale: number; left: number; top: number } {
   const scale = p >= 1 ? 1 : geo(r.zoom, 1, p);
@@ -69,7 +72,7 @@ export function spotlightAt(r: RevealSettings, p: number, aspect: number): numbe
   return geo(r.radius, Math.max(r.radius, spotlightFull(r.focus, aspect)), p);
 }
 
-/** Rows of a grid with `cols` columns over a picture of this aspect, so cells come out roughly square. */
+/** Rows of a grid (blocks, tiles) with `cols` columns over a picture of this aspect, so cells come out roughly square. */
 export const gridRows = (cols: number, aspect: number) => clamp(Math.round(cols / aspect), 1, 24);
 
 /**

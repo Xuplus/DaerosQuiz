@@ -5,6 +5,7 @@ import {
   cellOrder,
   cellsDone,
   gridRows,
+  pixelRows,
   pixelsAt,
   revealProgress,
   spotlightAt,
@@ -151,7 +152,7 @@ function Pixelated({ img, pixels, w, h, aspect }: { img: HTMLImageElement; pixel
       return;
     }
     const cols = pixels;
-    const rows = gridRows(cols, aspect);
+    const rows = pixelRows(cols, aspect);
     const small = downscale(img, cols, rows);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(small, 0, 0, canvas.width, canvas.height);

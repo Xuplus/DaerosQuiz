@@ -691,7 +691,6 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
   border: 2px solid #fff; box-shadow: 0 0 0 2px var(--accent), 0 0 6px #000;
 }
 .reveal-marker::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; }
-.reveal-hidden { margin: 4px auto 0; padding: 14px 16px; border-radius: 10px; border: 1px dashed var(--line); color: var(--muted); max-width: 420px; }
 .present .reveal { --reveal-h: 40vh; }
 .reveal-editor .reveal { --reveal-h: 46vh; }
 .reveal-effects { display: flex; flex-wrap: wrap; gap: 6px; }

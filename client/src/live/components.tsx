@@ -112,7 +112,7 @@ export function Countdown({ endsAt, totalMs, pausedAt }: { endsAt: number; total
 /**
  * `image={false}` when the answer area shows the picture itself (Pin on image).
  * A picture reveal follows `clock` (the game state; `clear` shows it all, e.g. the
- * host peeking); players get no image until the reveal, so they're sent to the big screen.
+ * host peeking), on phones as on the big screen, so a game needs no big screen.
  */
 export function QuestionHeader({
   q,
@@ -138,7 +138,6 @@ export function QuestionHeader({
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
       {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <img className="live-image" src={mediaUrl(q.image)} alt="" />)}
-      {q.reveal && !q.image && <p className="reveal-hidden">👀 {t('reveal_watch_screen')}</p>}
     </div>
   );
 }

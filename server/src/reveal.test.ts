@@ -1,5 +1,5 @@
 // Picture reveal: the setting on a question's image, what players may see
-// (no image before the reveal; the big screen gets it), restart safety, the
+// (phones get the picture and draw the effect themselves, so no big screen is needed), restart safety, the
 // shared effect maths every screen draws from, and a game over real sockets.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -10,6 +10,7 @@ import {
   defaultReveal,
   ownsImage,
   questionSchema,
+  revealSchema,
   revealOf,
   toPublicQuestion,
   type PinQuestion,
@@ -23,6 +24,7 @@ import {
   cellOrder,
   cellsDone,
   gridRows,
+  pixelRows,
   pixelsAt,
   revealProgress,
   spotlightAt,
@@ -70,7 +72,7 @@ test('the setting: optional, validated, and only where it can apply', () => {
   assert.ok(questionSchema.safeParse(who({ reveal: null })).success);
   const { reveal: _, ...old } = who();
   assert.ok(questionSchema.safeParse(old).success, 'questions saved before the setting still load');
-  for (const bad of [{ effect: 'swirl' }, { until: 0.1 }, { pixels: 2 }, { zoom: 40 }, { grid: 30 }, { tiles: 9 }, { pattern: 'zigzag' }, { focus: { x: 2, y: 0 } }]) {
+  for (const bad of [{ effect: 'swirl' }, { until: 0.1 }, { pixels: 2 }, { zoom: 101 }, { grid: 30 }, { tiles: 9 }, { pattern: 'zigzag' }, { focus: { x: 2, y: 0 } }]) {
     assert.ok(!questionSchema.safeParse(who({ reveal: { ...reveal(), ...bad } as RevealSettings })).success, JSON.stringify(bad));
   }
 
@@ -85,17 +87,16 @@ test('the setting: optional, validated, and only where it can apply', () => {
   assert.equal(toPublicQuestion(who({ reveal: null })).reveal, undefined);
 });
 
-test('players get no picture until the reveal; the host screens get it all along', () => {
+test('phones get the picture and the setting in every phase, so they can draw the effect themselves', () => {
   const g = game([who(), who({ id: 'q2', reveal: null })]);
   assert.ok(start(g, 0).ok);
   assert.equal(g.phase, 'intro');
   for (const phase of ['intro', 'open']) {
     assert.equal(g.phase, phase);
     const pub = publicView(g, 1000).question!;
-    assert.equal(pub.image, null, `${phase}: the picture would give the answer away`);
-    assert.deepEqual(pub.reveal, who().reveal, `${phase}: phones know a picture is being revealed`);
-    assert.ok(!JSON.stringify(publicView(g, 1000)).includes(IMG), `${phase}: the image ref appears nowhere in the player state`);
-    assert.equal(hostView(g, 1000).question!.image, IMG, `${phase}: the big screen shows it clearing up`);
+    assert.equal(pub.image, IMG, `${phase}: phones draw the picture clearing up`);
+    assert.deepEqual(pub.reveal, who().reveal, `${phase}: …with the same effect as the big screen`);
+    assert.equal(hostView(g, 1000).question!.image, IMG, `${phase}: the big screen too`);
     assert.ok(next(g, 6000).ok);
   }
   assert.equal(g.phase, 'reveal');
@@ -108,13 +109,13 @@ test('players get no picture until the reveal; the host screens get it all along
   assert.equal(publicView(g, 9000).question!.reveal, undefined);
 });
 
-test('a restart keeps the setting and keeps hiding the picture', () => {
+test('a restart keeps the setting', () => {
   const g = game([who()], 0);
   assert.ok(start(g, 0).ok);
   assert.equal(g.phase, 'open');
   const back = fromSnapshot(JSON.parse(JSON.stringify(toSnapshot(g))))!;
   assert.ok(back);
-  assert.equal(publicView(back, 1000).question!.image, null);
+  assert.deepEqual(publicView(back, 1000).question!.reveal, who().reveal);
   assert.deepEqual(hostView(back, 1000).question!.reveal, who().reveal);
 });
 
@@ -160,6 +161,18 @@ test('effects: every one starts hidden and ends clear, changing steadily in betw
   assert.deepEqual([mid.left, mid.top], [0.375, 0.375], 'centred on the focus');
   assert.deepEqual(zoomViewToImage(mid, { x: 0.5, y: 0.5 }), { x: 0.5, y: 0.5 }, 'a tap in the middle of the zoomed view is the focus');
   assert.ok(Math.abs(zoomAt(r, 0.5).scale - Math.sqrt(10)) < 1e-9, 'zooms out in equal ratios');
+
+  // Pixel rows follow the columns all the way up (no cap), so pixels stay square.
+  assert.equal(pixelRows(8, 1.5), 5);
+  assert.equal(pixelRows(120, 1.5), 80);
+  assert.equal(pixelRows(120, 0.5), 240);
+  assert.equal(pixelRows(3, 4), 1);
+
+  // Zoom goes up to 100×.
+  assert.ok(revealSchema.safeParse(reveal({ zoom: 100 })).success);
+  const z100 = zoomAt(reveal({ zoom: 100, focus: { x: 0.5, y: 0.5 } }), 0);
+  assert.equal(z100.scale, 100);
+  assert.ok(Math.abs(z100.left - 0.495) < 1e-9 && Math.abs(z100.top - 0.495) < 1e-9);
 
   assert.equal(blurAt(r, 0), 0.08);
   assert.equal(blurAt(r, 1), 0);
@@ -240,7 +253,7 @@ after(() => {
   close();
 });
 
-test('over sockets: the setting is saved; phones never get the picture before the reveal', async () => {
+test('over sockets: the setting is saved; phones get the picture while it is being revealed', async () => {
   const quiz = (await host.call('POST', '/quizzes', { title: 'Who is it?' })).body.quiz;
   const settings = { ...quiz.doc.settings, readSeconds: 0, leaderboardEvery: 10 };
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
@@ -266,8 +279,8 @@ test('over sockets: the setting is saved; phones never get the picture before th
   assert.ok((await p.timeout(2000).emitWithAck('player:answer', { questionIndex: 0, answer: 'a' })).ok);
   await sleep(100);
   assert.equal(states.at(-1)?.phase, 'reveal');
-  const before = states.filter((s) => s.phase !== 'reveal');
-  assert.ok(before.length > 0);
-  assert.ok(before.every((s) => !JSON.stringify(s).includes(image)), 'no state before the reveal carries the image');
-  assert.equal(states.at(-1)?.question?.image, image, 'the reveal does');
+  const open = states.filter((s) => s.phase === 'open');
+  assert.ok(open.length > 0);
+  assert.ok(open.every((s) => s.question?.image === image && s.question.reveal?.effect === 'tiles'), 'phones have the picture and the effect while open');
+  assert.equal(states.at(-1)?.question?.image, image);
 });

@@ -37,7 +37,7 @@ export type RevealPattern = (typeof REVEAL_PATTERNS)[number];
 export const REVEAL_LIMITS = {
   until: { min: 0.25, max: 1 },
   pixels: { min: 3, max: 48 },
-  zoom: { min: 1.5, max: 20 },
+  zoom: { min: 1.5, max: 100 },
   grid: { min: 3, max: 16 },
   tiles: { min: 2, max: 8 },
   blur: { min: 0.005, max: 0.15 },
