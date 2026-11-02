@@ -757,6 +757,8 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .wager-buttons button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px; }
 .wager-share { font-size: 20px; font-weight: 700; }
 .wager-amount { font-size: 13px; opacity: 0.8; }
+/* "Nothing" is what happens without a tap: marked as the default, not as selected. */
+.wager-buttons button.wager-default { outline: 2px dashed var(--muted); outline-offset: -4px; }
 .wager-badge { font-weight: 700; color: var(--accent); margin: 6px 0; }
 .wager-result { font-weight: 700; font-size: 18px; margin: 6px 0; animation: pop-in 0.4s 0.5s both; }
 .wager-result.won { color: var(--ok); }

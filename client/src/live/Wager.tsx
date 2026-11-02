@@ -19,7 +19,11 @@ export function WagerHead({ game, w }: { game: PublicGameState; w: WagerInfo }) 
   );
 }
 
-/** The player's bet: four buttons with what each stakes, then "You bet 500". */
+/**
+ * The player's bet: four buttons with what each stakes, then "You bet 500".
+ * Not picking in time means no bet, so "Nothing" is the one shown as the
+ * default; none of them looks selected before a tap (a tap is final).
+ */
 export function WagerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
   const w = game.wager!;
@@ -43,12 +47,13 @@ export function WagerScreen({ game, me }: { game: PublicGameState; me: PlayerSel
       ) : (
         <>
           <p>{t('wager_pick')}</p>
+          <p className="hint">{t('wager_final')}</p>
           {me.score < w.points && <p className="hint">{t('wager_house', { n: w.points })}</p>}
           <div className="wager-buttons">
             {WAGER_SHARES.map((share) => (
-              <button key={share} className={share === 100 ? 'primary' : ''} disabled={sending || game.paused} onClick={() => place(share)}>
-                <span className="wager-share">{share === 0 ? t('wager_none') : share === 100 ? t('wager_all_in') : `${share}%`}</span>
-                <span className="wager-amount">{wagerStake(me.score, w.points, share)}</span>
+              <button key={share} className={share === 0 ? 'wager-default' : ''} disabled={sending || game.paused} onClick={() => place(share)}>
+                <span className="wager-share">{share === 0 ? t('wager_none') : share === 100 ? `🔥 ${t('wager_all_in')}` : `${share}%`}</span>
+                <span className="wager-amount">{share === 0 ? t('wager_default') : t('n_points', { n: wagerStake(me.score, w.points, share) })}</span>
               </button>
             ))}
           </div>
@@ -65,6 +70,6 @@ export function WagerScreen({ game, me }: { game: PublicGameState; me: PlayerSel
  */
 export function WagerBadge({ w, me }: { w: WagerInfo; me?: PlayerSelf }) {
   const t = useT();
-  if (me) return me.bet && me.bet.amount > 0 ? <p className="wager-badge">🎲 {t('wager_at_stake', { n: me.bet.amount })}</p> : null;
+  if (me) return me.bet && me.bet.amount > 0 ? <p className="wager-badge">🎲 {t('wager_at_stake', { n: me.bet.amount })}</p> : <p className="muted">🎲 {t('wager_no_bet')}</p>;
   return <p className="wager-badge">🎲 {w.won !== null ? t('wager_won_n', { n: w.won, allIn: w.allIn }) : t('wager_all_in_n', { n: w.allIn })}</p>;
 }
