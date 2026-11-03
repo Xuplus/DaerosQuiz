@@ -76,6 +76,7 @@ export function AdminQuizzes() {
             <li key={q.id}>
               <div className="user-line">
                 <div>
+                  {q.visibility === 'private' && <span title={t('quiz_private')}>🔒 </span>}
                   {deleted ? <strong>{q.title || t('untitled')}</strong> : <Link to={`/edit/${q.id}`}><strong>{q.title || t('untitled')}</strong></Link>}
                   <div className="hint">
                     {t('by_owner', { name: q.ownerName })} · {q.questionCount === 1 ? t('one_question') : t('n_questions', { n: q.questionCount })} ·{' '}

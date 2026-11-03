@@ -1,7 +1,11 @@
 import type { ZodType } from 'zod';
 import type { ApiError } from '../../shared/api';
 import { PASSWORD_MIN } from '../../shared/schemas/auth';
+import { featureLabel } from './features';
 import { useT } from './i18n';
+
+/** Errors whose `issues` are feature ids (shared/features.ts), not fields. */
+const FEATURE_ERRORS = new Set<string>(['feature_restricted', 'preview_public']);
 
 /** A form's error state: an API error code and/or the invalid field paths. */
 export interface FormErr {
@@ -29,8 +33,11 @@ export function FormError({ err }: { err: FormErr | null }) {
   const t = useT();
   if (!err) return null;
   const lines: string[] = [];
+  if (err.code && FEATURE_ERRORS.has(err.code)) {
+    lines.push(t(`err_${err.code}`, { features: (err.fields ?? []).map((f) => featureLabel(t, f)).join(', ') || '—' }));
+  }
   // Field messages are more useful than the generic "check the form".
-  if (err.fields?.length) for (const f of err.fields) lines.push(t(`field_${f}`, { n: PASSWORD_MIN }));
+  else if (err.fields?.length) for (const f of err.fields) lines.push(t(`field_${f}`, { n: PASSWORD_MIN }));
   else if (err.code) lines.push(t(`err_${err.code}`));
   if (err.key) lines.push(t(err.key));
   return (

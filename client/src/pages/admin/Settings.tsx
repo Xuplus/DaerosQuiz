@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { FEATURES, FEATURE_ACCESS, featureAccessOf } from '../../../../shared/features';
 import { PLAYER_CAP, SIGNUP_POLICIES, appSettingsSchema, type AppSettings } from '../../../../shared/schemas/settings';
 import { api } from '../../api';
+import { featureLabel, refreshFeatures } from '../../features';
+import { TYPE_ICON } from '../../questionTypes';
 import { FormError, check, fromApi, type FormErr } from '../../forms';
 import { useT } from '../../i18n';
 
@@ -50,7 +53,9 @@ export function AdminSettings() {
     if (!r.ok) return setErr(fromApi(r));
     setS(r.settings);
     setSaved(r.settings);
+    refreshFeatures();
   };
+  const access = featureAccessOf(s.featureAccess);
 
   return (
     <form className="card" onSubmit={submit} noValidate>
@@ -106,6 +111,28 @@ export function AdminSettings() {
             <input type="number" min={0} max={3650} value={s.nameRetentionDays} onChange={(e) => set('nameRetentionDays', Number(e.target.value))} />
             <span className="hint">{t('set_retention_hint')}</span>
           </label>
+        </div>
+      </fieldset>
+
+      <fieldset className="plain">
+        <h3>{t('set_features')}</h3>
+        <p className="hint">{t('set_features_hint')}</p>
+        <div className="feature-list">
+          {FEATURES.map((f) => (
+            <label key={f.id} className="feature-row">
+              <span>
+                {f.type ? TYPE_ICON[f.type] : f.id === 'reveal' ? '🔍' : '🎲'} {featureLabel(t, f.id)}
+                {f.default === 'admins' && <span className="hint"> · 🧪 {t('feature_new')}</span>}
+              </span>
+              <select value={access[f.id]} onChange={(e) => set('featureAccess', { ...s.featureAccess, [f.id]: e.target.value as (typeof FEATURE_ACCESS)[number] })}>
+                {FEATURE_ACCESS.map((a) => (
+                  <option key={a} value={a}>
+                    {t(`access_${a}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
         </div>
       </fieldset>
 

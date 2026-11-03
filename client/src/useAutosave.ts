@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SaveQuizResponse } from '../../shared/api';
+import type { ApiErrorCode, SaveQuizResponse } from '../../shared/api';
 import type { QuizDoc } from '../../shared/schemas/quiz';
 import { api } from './api';
 
@@ -14,6 +14,8 @@ const DEBOUNCE_MS = 800;
  */
 export function useAutosave(quizId: number, initialRevision: number) {
   const [state, setState] = useState<SaveState>('saved');
+  /** Why the last save failed (cleared by the next success); `issues` names what was refused. */
+  const [error, setError] = useState<{ code: ApiErrorCode; issues?: string[] } | null>(null);
   const revision = useRef(initialRevision);
   const pending = useRef<QuizDoc | null>(null);
   const inFlight = useRef(false);
@@ -30,6 +32,7 @@ export function useAutosave(quizId: number, initialRevision: number) {
     const r: SaveQuizResponse = await api('PUT', `/quizzes/${quizId}`, { doc, revision: revision.current });
     inFlight.current = false;
     if (r.ok) {
+      setError(null);
       revision.current = r.revision;
       if (pending.current) void flush();
       else setState('saved');
@@ -41,6 +44,7 @@ export function useAutosave(quizId: number, initialRevision: number) {
       return;
     }
     pending.current ??= doc; // keep the unsaved doc for Retry
+    setError({ code: r.error, issues: r.issues });
     setState('error');
   }, [quizId]);
 
@@ -67,5 +71,5 @@ export function useAutosave(quizId: number, initialRevision: number) {
     };
   }, [flush]);
 
-  return { state, schedule, retry: flush };
+  return { state, error: error?.code ?? null, issues: error?.issues ?? null, schedule, retry: flush };
 }

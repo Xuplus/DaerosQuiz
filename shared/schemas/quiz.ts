@@ -57,6 +57,8 @@ export const saveQuizSchema = z.object({
   revision: z.number().int().min(0),
 });
 
+export const quizVisibilitySchema = z.object({ visibility: z.enum(['public', 'private']) });
+
 export const createQuizSchema = z.object({
   title: z.string().trim().max(120).optional(),
   language: z.enum(['en', 'es']).optional(),

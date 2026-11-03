@@ -1,8 +1,9 @@
 import type { Socket } from 'socket.io';
 import { isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
+import { adminOnlyFeatures, restrictedIn } from '../../../shared/features';
 import { playIssues } from '../../../shared/questionTypes';
 import type { DB } from '../db';
-import type { QuizzesRepo } from '../db/quizzes';
+import { canSee, type QuizzesRepo } from '../db/quizzes';
 import type { SettingsRepo } from '../db/settings';
 import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
@@ -91,10 +92,14 @@ export function registerLiveSockets(
       const u = hostUser(socket);
       if (!u) return cb({ ok: false, error: 'unauthorized' });
       const quiz = typeof quizId === 'number' ? quizzes.get(quizId) : undefined;
-      if (!quiz) return cb({ ok: false, error: 'quiz_not_found' });
+      if (!quiz || !canSee(quiz, u)) return cb({ ok: false, error: 'quiz_not_found' });
       const issues = quiz.doc.questions.map((q, i) => ({ question: i, issues: playIssues(q) })).filter((x) => x.issues.length);
       if (quiz.doc.questions.length === 0 || issues.length) return cb({ ok: false, error: 'quiz_not_ready', issues });
       const limits = settings.get();
+      // Admins-only features are for admins to try out; hosts can't run them yet.
+      if (u.role !== 'admin' && restrictedIn(quiz.doc.questions, adminOnlyFeatures(limits.featureAccess)).length) {
+        return cb({ ok: false, error: 'feature_restricted' });
+      }
       if (u.role !== 'admin' && manager.countForHost(u.id) >= limits.maxGamesPerHost) return cb({ ok: false, error: 'too_many_games' });
       const g = manager.create(quiz.id, u.id, quiz.doc, limits.maxPlayersPerGame);
       attachHost(socket, g);

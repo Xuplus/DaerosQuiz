@@ -768,3 +768,8 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .present .wager-head h2 { font-size: 2.6em; }
 .present .wager-hint { font-size: 1.8em; }
 .present .wager-badge { font-size: 1.3em; }
+
+/* Admin → Settings → Features: one row per question type / setting. */
+.feature-list { display: grid; gap: 0.25rem; max-width: 34rem; }
+.feature-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-direction: row; margin: 0; }
+.feature-row select { width: auto; }

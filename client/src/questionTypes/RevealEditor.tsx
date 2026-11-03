@@ -34,11 +34,14 @@ export function RevealEditor({
   image,
   reveal,
   timeLimitSec,
+  preview = false,
   onChange,
 }: {
   image: string;
   reveal: RevealSettings | null | undefined;
   timeLimitSec: number;
+  /** Admins-only for now: marked 🧪. */
+  preview?: boolean;
   onChange: (r: RevealSettings | null) => void;
 }) {
   const t = useT();
@@ -69,6 +72,7 @@ export function RevealEditor({
       <label className="check">
         <input type="checkbox" checked={false} onChange={() => onChange(last.current ?? defaultReveal())} />
         🔍 {t('reveal_toggle')}
+        {preview && ' 🧪'}
       </label>
     );
   }
@@ -105,6 +109,7 @@ export function RevealEditor({
         <label className="check">
           <input type="checkbox" checked onChange={() => onChange(null)} />
           🔍 {t('reveal_toggle')}
+          {preview && ' 🧪'}
         </label>
       </legend>
       <div className="reveal-effects" role="radiogroup" aria-label={t('reveal_effect')}>

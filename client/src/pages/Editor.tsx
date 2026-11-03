@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { QuizFull } from '../../../shared/api';
+import type { QuizFull, QuizVisibility } from '../../../shared/api';
+import { featuresOf, typeFeature } from '../../../shared/features';
 import { MAX_QUESTIONS, EXPORT_FORMAT, type QuizDoc, type QuizExport, type QuizSettings } from '../../../shared/schemas/quiz';
 import { playIssues, type Question } from '../../../shared/questionTypes';
 import { api } from '../api';
+import { refreshFeatures, useFeatureGate } from '../features';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useT } from '../i18n';
 import { useStartGame } from '../live/useStartGame';
@@ -36,6 +38,8 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   const [doc, setDoc] = useState<QuizDoc>(quiz.doc);
   const [selected, setSelected] = useState(0);
   const [err, setErr] = useState<FormErr | null>(null);
+  const [visibility, setVisibility] = useState<QuizVisibility>(quiz.visibility);
+  const gate = useFeatureGate(visibility === 'public');
   const save = useAutosave(quiz.id, quiz.revision);
   const game = useStartGame();
   const first = useRef(true);
@@ -66,9 +70,21 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
     setQuestions(qs);
     setSelected(to);
   };
+  // An admin changed which features are held back since this page loaded: catch up.
+  useEffect(() => {
+    if (save.error === 'feature_restricted' || save.error === 'preview_public') refreshFeatures();
+  }, [save.error]);
+
+  const changeVisibility = async (next: QuizVisibility) => {
+    setErr(null);
+    const r = await api<{ quiz: QuizFull }>('PUT', `/quizzes/${quiz.id}/visibility`, { visibility: next });
+    if (r.ok) setVisibility(r.quiz.visibility);
+    else setErr(fromApi(r));
+  };
   const add = () => {
-    // New questions inherit the current one's timing/points so a quiz stays consistent.
-    const q = newQuestion(current?.type ?? 'single');
+    // New questions inherit the current one's type (if it may be used here) and timing/points.
+    const type = current && gate.state(typeFeature(current.type)) !== 'off' ? current.type : 'single';
+    const q = newQuestion(type);
     if (current) Object.assign(q, { timeLimitSec: current.timeLimitSec, points: current.points, speedBonus: current.speedBonus });
     const at = current ? selected + 1 : 0;
     setQuestions([...questions.slice(0, at), q, ...questions.slice(at)]);
@@ -127,6 +143,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
         </div>
         {!quiz.canEdit && <div className="banner info">{t('read_only')}</div>}
         <FormError err={err} />
+        {save.state === 'error' && (save.error === 'feature_restricted' || save.error === 'preview_public') && <FormError err={{ code: save.error ?? undefined, fields: save.issues ?? undefined }} />}
         {game.error && <div className="form-error">{game.error}</div>}
         {/* A disabled fieldset makes the whole editor read-only for non-owners. */}
         <fieldset className="plain" disabled={!quiz.canEdit}>
@@ -143,6 +160,13 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
             value={doc.description}
             onChange={(e) => setDoc((d) => ({ ...d, description: e.target.value }))}
           />
+          {quiz.canEdit && (
+          <label className="check">
+            <input type="checkbox" checked={visibility === 'private'} onChange={(e) => void changeVisibility(e.target.checked ? 'private' : 'public')} />
+            🔒 {t('quiz_private')}
+            <span className="hint"> — {t('quiz_private_hint')}</span>
+          </label>
+          )}
           <SettingsPanel doc={doc} setDoc={setDoc} setSettings={setSettings} />
         </fieldset>
         <p className={`hint ${questions.length && !issueCount ? 'ok-text' : ''}`}>
@@ -189,7 +213,11 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
               <div className="row-actions question-tools">
                 <button onClick={() => move(selected, selected - 1)} disabled={selected === 0} title={t('move_up')} aria-label={t('move_up')}>↑</button>
                 <button onClick={() => move(selected, selected + 1)} disabled={selected === questions.length - 1} title={t('move_down')} aria-label={t('move_down')}>↓</button>
-                <button onClick={() => duplicate(selected)} disabled={questions.length >= MAX_QUESTIONS} title={t('duplicate_question')}>⧉ {t('act_duplicate')}</button>
+                <button
+                  onClick={() => duplicate(selected)}
+                  disabled={questions.length >= MAX_QUESTIONS || featuresOf(current).some((f) => gate.state(f) === 'off')}
+                  title={t('duplicate_question')}
+                >⧉ {t('act_duplicate')}</button>
                 <button className="ghost" onClick={() => remove(selected)} title={t('delete_question')}>🗑 {t('act_delete')}</button>
               </div>
               <QuestionEditor
@@ -197,6 +225,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                 q={current}
                 index={selected}
                 speedWeight={doc.settings.speedWeight}
+                gate={gate}
                 onChange={(q) => replace(selected, q)}
               />
             </fieldset>

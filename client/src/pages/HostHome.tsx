@@ -116,6 +116,7 @@ export function HostHome() {
                 </Link>
                 <div className="quiz-body">
                   <Link to={`/edit/${q.id}`} className="quiz-title">
+                    {q.visibility === 'private' && <span title={t('quiz_private')}>🔒 </span>}
                     {q.title || t('untitled')}
                   </Link>
                   <div className="hint">

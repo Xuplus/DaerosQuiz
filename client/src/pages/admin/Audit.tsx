@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { AuditEntry } from '../../../../shared/api';
 import { api } from '../../api';
 import { FormError, fromApi, type FormErr } from '../../forms';
+import { featureLabel } from '../../features';
 import { dictionaries, useLang, useT, type Translate } from '../../i18n';
 
 const GROUPS = ['', 'user', 'quiz', 'game', 'settings'] as const;
@@ -12,6 +13,8 @@ function show(t: Translate, key: string, v: unknown): string {
   if (v && typeof v === 'object' && 'from' in v && 'to' in v) return `${show(t, key, v.from)} → ${show(t, key, v.to)}`;
   if (key === 'signupPolicy' && typeof v === 'string') return t(`policy_${v}`);
   if (key === 'role' && (v === 'admin' || v === 'host')) return t(`role_${v}`);
+  if (key.startsWith('feature.') && (v === 'everyone' || v === 'admins')) return t(`access_${v}`);
+  if (key === 'visibility' && (v === 'public' || v === 'private')) return t(`visibility_${v}`);
   if (v === 'changed') return t('audit_changed');
   return String(v);
 }
@@ -24,7 +27,7 @@ function details(t: Translate, e: AuditEntry): string {
   return Object.entries(d)
     .filter(([k, v]) => !['hostId', 'owner'].includes(k) && !(k === 'title' && v === e.targetLabel))
     .map(([k, v]) => {
-      const label = dictionaries.en[`detail_${k}`] ? t(`detail_${k}`) : k;
+      const label = k.startsWith('feature.') ? featureLabel(t, k.slice('feature.'.length)) : dictionaries.en[`detail_${k}`] ? t(`detail_${k}`) : k;
       return v === true ? label : `${label}: ${show(t, k, v)}`;
     })
     .join(' · ');

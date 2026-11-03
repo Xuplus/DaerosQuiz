@@ -13,6 +13,7 @@ import type {
   UsersResponse,
 } from '../../../shared/api';
 import { setRoleSchema, setStatusSchema } from '../../../shared/schemas/auth';
+import { FEATURES, featureAccessOf } from '../../../shared/features';
 import { appSettingsSchema, transferQuizSchema } from '../../../shared/schemas/settings';
 import type { DB } from '../db';
 import { awardsRepo } from '../db/awards';
@@ -191,10 +192,19 @@ export function adminRoutes(deps: {
     const changed = settings.set(body);
     if (changed.length) {
       // The invite code itself stays out of the log.
+      // Feature access is logged per feature that changed (`feature.<id>`).
       const detail = Object.fromEntries(
-        changed.map((k) => [k, k === 'inviteCode' ? 'changed' : { from: before[k], to: body[k] }]),
+        changed.flatMap((k): [string, unknown][] => {
+          if (k === 'inviteCode') return [[k, 'changed']];
+          if (k === 'featureAccess') {
+            const from = featureAccessOf(before.featureAccess);
+            const to = featureAccessOf(body.featureAccess);
+            return FEATURES.filter((f) => from[f.id] !== to[f.id]).map((f) => [`feature.${f.id}`, { from: from[f.id], to: to[f.id] }]);
+          }
+          return [[k, { from: before[k], to: body[k] }]];
+        }),
       );
-      audit(db, req.user!.id, 'settings.update', undefined, detail);
+      if (Object.keys(detail).length) audit(db, req.user!.id, 'settings.update', undefined, detail);
     }
     const out: SettingsResponse = { ok: true, settings: settings.get() };
     res.json(out);

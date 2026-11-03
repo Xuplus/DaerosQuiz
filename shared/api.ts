@@ -1,6 +1,7 @@
 // REST API types shared by client and server. Validation schemas live in
 // shared/schemas; these are the response shapes.
 import type { AwardStyle, ShownAward } from './awards';
+import type { FeatureId } from './features';
 import type { AnswerSummary, PublicQuestion, QuestionType, Solution } from './questionTypes';
 import type { GamePhase } from './protocol';
 import type { QuizDoc } from './schemas/quiz';
@@ -46,6 +47,8 @@ export type ApiErrorCode =
   | 'quota_exceeded'
   | 'signup_closed'
   | 'bad_invite'
+  | 'feature_restricted'
+  | 'preview_public'
   | 'server_error';
 
 export type ApiError = { ok: false; error: ApiErrorCode; issues?: string[] };
@@ -62,12 +65,16 @@ export type SettingsResponse = ApiResult<{ settings: AppSettings }>;
 /** GET/PUT /admin/awards: every award with its current look. */
 export type AwardsResponse = ApiResult<{ awards: AwardStyle[] }>;
 
+/** Public quizzes are in every host's library; private ones only for the owner and admins. */
+export type QuizVisibility = 'public' | 'private';
+
 /** A row in "My quizzes" / the library. */
 export interface QuizSummary {
   id: number;
   title: string;
   description: string;
   language: 'en' | 'es';
+  visibility: QuizVisibility;
   ownerId: number;
   ownerName: string;
   questionCount: number;
@@ -82,6 +89,7 @@ export interface QuizFull {
   id: number;
   ownerId: number;
   ownerName: string;
+  visibility: QuizVisibility;
   createdAt: number;
   updatedAt: number;
   /** Bumped on every save; sent back with the next save to detect conflicts. */
@@ -92,6 +100,8 @@ export interface QuizFull {
 }
 
 export type QuizListResponse = ApiResult<{ quizzes: QuizSummary[] }>;
+/** GET /quizzes/features: the features only admins can use right now (shared/features.ts). */
+export type FeaturesResponse = ApiResult<{ adminOnly: FeatureId[] }>;
 export type QuizResponse = ApiResult<{ quiz: QuizFull }>;
 export type SaveQuizResponse = ApiResult<{ revision: number; updatedAt: number }>;
 export type MediaUploadResponse = ApiResult<{ ref: string; bytes: number }>;

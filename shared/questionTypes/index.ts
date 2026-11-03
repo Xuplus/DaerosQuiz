@@ -64,6 +64,11 @@ interface TypeDef<Q, A> {
   fromKeys?(keys: string[]): A;
   /** The question's image is the answer area (Pin on image): headers don't repeat it and it's never hidden. */
   ownsImage?: true;
+  /**
+   * A type still being tried out: admins-only until an admin releases it in
+   * Settings → Features (see shared/features.ts).
+   */
+  preview?: true;
 }
 
 // The modules are typed per question type; these dispatchers narrow once
@@ -97,12 +102,17 @@ export function grade(q: Question, answer: unknown): number {
 
 /**
  * The player-safe view of a question (no correct answers). With a picture
- * reveal it still carries the image: views.ts withholds it from players until the reveal.
+ * reveal it carries the image and the reveal; every screen draws it through LiveReveal.
  */
 export function toPublicQuestion(q: Question): PublicQuestion {
   const pub = def(q.type).toPublic(q);
   const reveal = revealOf(q);
   return reveal ? { ...pub, reveal } : pub;
+}
+
+/** Whether the type is marked as a preview in its module (admins-only until released). */
+export function isPreviewType(type: QuestionType): boolean {
+  return def(type).preview === true;
 }
 
 /** Whether the type's image is its answer area (Pin on image). */

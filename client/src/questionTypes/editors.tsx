@@ -30,7 +30,9 @@ import {
   type SingleQuestion,
   type TrueFalseQuestion,
 } from '../../../shared/questionTypes';
+import { typeFeature, type FeatureId } from '../../../shared/features';
 import { scoreAnswer } from '../../../shared/scoring';
+import type { FeatureGate } from '../features';
 import { ImagePicker } from '../ImagePicker';
 import { PinCanvas } from '../live/Pin';
 import { RevealEditor } from './RevealEditor';
@@ -44,14 +46,22 @@ export function QuestionEditor({
   q,
   index,
   speedWeight,
+  gate,
   onChange,
 }: {
   q: Question;
   index: number;
   speedWeight: number;
+  /** Which features this user can use in this quiz (admins-only ones are held back). */
+  gate: FeatureGate;
   onChange: Change<Question>;
 }) {
   const t = useT();
+  // A setting the question already has stays editable (so it can be removed).
+  const usable = (id: FeatureId, inUse: boolean) => inUse || gate.state(id) !== 'off';
+  /** An admin in a public quiz: say why a preview feature isn't offered. */
+  const offNote = (id: FeatureId, label: string, inUse: boolean) =>
+    !inUse && gate.state(id) === 'off' && gate.visible(id) ? <p className="hint">🧪 {t('feature_off_public', { feature: label })}</p> : null;
   const issues = playIssues(q);
   const set = <K extends keyof Question>(k: K, v: Question[K]) => onChange({ ...q, [k]: v } as Question);
   const labels = { trueLabel: t('true'), falseLabel: t('false') };
@@ -77,18 +87,25 @@ export function QuestionEditor({
       <div className="row-between">
         <h3>{t('question_n', { n: index + 1 })}</h3>
         <div className="type-picker" role="radiogroup" aria-label={t('type')}>
-          {QUESTION_TYPE_IDS.map((type) => (
-            <button
-              key={type}
-              type="button"
-              role="radio"
-              aria-checked={q.type === type}
-              className={q.type === type ? 'active' : ''}
-              onClick={() => switchType(type)}
-            >
-              {TYPE_ICON[type]} {t(`type_${type}`)}
-            </button>
-          ))}
+          {QUESTION_TYPE_IDS.filter((type) => q.type === type || gate.visible(typeFeature(type))).map((type) => {
+            const state = gate.state(typeFeature(type));
+            const off = state === 'off' && q.type !== type;
+            return (
+              <button
+                key={type}
+                type="button"
+                role="radio"
+                aria-checked={q.type === type}
+                className={q.type === type ? 'active' : ''}
+                disabled={off}
+                title={state !== 'on' ? t(off ? 'feature_off_public' : 'feature_preview_hint', { feature: t(`type_${type}`) }) : undefined}
+                onClick={() => switchType(type)}
+              >
+                {TYPE_ICON[type]} {t(`type_${type}`)}
+                {state !== 'on' && ' 🧪'}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -101,7 +118,10 @@ export function QuestionEditor({
         onChange={(e) => set('prompt', e.target.value)}
       />
       <ImagePicker value={q.image} onChange={(ref) => set('image', ref)} />
-      {q.image && !ownsImage(q.type) && <RevealEditor image={q.image} reveal={q.reveal} timeLimitSec={q.timeLimitSec} onChange={(r) => set('reveal', r)} />}
+      {q.image && !ownsImage(q.type) && usable('reveal', !!q.reveal) && (
+        <RevealEditor image={q.image} reveal={q.reveal} timeLimitSec={q.timeLimitSec} preview={gate.state('reveal') !== 'on'} onChange={(r) => set('reveal', r)} />
+      )}
+      {q.image && !ownsImage(q.type) && offNote('reveal', t('feature_reveal'), !!q.reveal)}
 
       <TypeEditor q={q} onChange={onChange} />
 
@@ -135,10 +155,14 @@ export function QuestionEditor({
             {t('speed_bonus')}
           </label>
           <p className="hint">{t('score_hint', { fast: score(0), slow: score(q.timeLimitSec * 1000) })}</p>
-          <label className="check">
-            <input type="checkbox" checked={!!q.wager} onChange={(e) => set('wager', e.target.checked)} />
-            🎲 {t('wager_question')}
-          </label>
+          {usable('wager', !!q.wager) && (
+            <label className="check">
+              <input type="checkbox" checked={!!q.wager} onChange={(e) => set('wager', e.target.checked)} />
+              🎲 {t('wager_question')}
+              {gate.state('wager') !== 'on' && ' 🧪'}
+            </label>
+          )}
+          {offNote('wager', t('feature_wager'), !!q.wager)}
           {q.wager && (
             <label>
               {t('wager_hint_label')}

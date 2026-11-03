@@ -202,6 +202,7 @@ export type LiveErrorCode =
   | 'not_in_game'
   | 'quiz_not_found'
   | 'quiz_not_ready'
+  | 'feature_restricted'
   | 'too_many_games'
   | 'no_players'
   | 'too_late'

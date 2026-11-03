@@ -36,7 +36,7 @@ export function settingsRepo(db: DB) {
     /** Save a validated settings object; returns the keys that changed. */
     set(next: AppSettings): (keyof AppSettings)[] {
       const prev = this.get();
-      const changed = KEYS.filter((k) => prev[k] !== next[k]);
+      const changed = KEYS.filter((k) => JSON.stringify(prev[k]) !== JSON.stringify(next[k]));
       const now = Date.now();
       db.transaction(() => {
         for (const k of changed) upsert.run(k, JSON.stringify(next[k]), now);

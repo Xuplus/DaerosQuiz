@@ -128,10 +128,10 @@ Key decisions:
 - **A game snapshots the quiz** at start (`quiz_snapshot_json`). Editing or
   deleting a quiz never corrupts a running game or past reports.
 - **Soft delete** quizzes (`deleted_at`) so admin can restore.
-- **Public library (decided):** for now every quiz is visible to every host, who
-  can play or duplicate it (only the owner or admin can edit). The `visibility`
-  column exists from day one, defaulting to `'public'`, so a public/private
-  toggle later is a UI change, not a migration.
+- **Library:** public quizzes are visible to every host, who can play or
+  duplicate them (only the owner or admin can edit). Since phase 14 a quiz can
+  be private (the `visibility` column that existed from day one): only the
+  owner and admins see it.
 - **Media (decided: in MVP):** images on questions *and* on answer options.
   Files live in `~/.local/share/daerosquiz/media/` under random names; the
   `media` row tracks owner and size for quotas. The **browser resizes before
@@ -440,7 +440,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | **Shared VPS resources** with Impostor | One game slows the other | Separate pm2 processes; memory cap on pm2 (`max_memory_restart`); watch `/health` |
 | **GDPR** — storing host emails & player names (Spain) | Legal exposure | Privacy note on sign-up, account self-delete, purge game player names after N days (setting) |
 | **Media uploads** (MVP): disk fill, malicious files, slow loads on venue Wi-Fi | Outage / XSS / laggy questions | Per-host quotas, client-side resize, magic-byte allow-list jpg/png/webp/gif (no SVG), random filenames, `nosniff`, long cache headers; **preload the next question's images during LEADERBOARD** so they don't eat answer time |
-| **Everything public** in the library | A host's quiz is copied or seen before an event | Accepted for now; `visibility` column ready for a private flag |
+| **Everything public** in the library | A host's quiz is copied or seen before an event | Private quizzes (phase 14) |
 | **Scope creep** — the feature list in §13 is long | Never ships | Phases 0–7 are the MVP; everything else waits behind the registry/hook interfaces |
 
 ### Settled decisions (2026-11-01)
@@ -449,7 +449,7 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 2. **Password reset:** admin-reset only; no SMTP for now.
 3. **Images:** in the MVP, on questions and on answer options (text and/or image per option).
 4. **Answer changing:** first answer is final.
-5. **Library:** all quizzes public to all hosts for now; public/private flag later.
+5. **Library:** quizzes are public to all hosts by default; a private flag came in phase 14.
 
 ---
 
@@ -682,3 +682,31 @@ Patterns: random, spiral (middle last), from the centre, rows, columns, diagonal
   Random patterns are seeded by the image ref. Maths in `shared/reveal.ts`,
   drawing in `client/src/live/Reveal.tsx`, editor (with a scrub/play preview) in
   `client/src/questionTypes/RevealEditor.tsx`.
+
+### Phase 14 as built — Private quizzes and preview features
+
+So new question types (or settings) can be tried before they're official.
+
+- **Private quizzes:** a "🔒 Private" switch in the editor (`PUT /quizzes/:id/visibility`,
+  outside the document so it doesn't bump the revision). Other hosts don't see a
+  private quiz in the library, and get `not_found` when they open, duplicate or
+  host it. Admins see everything. A copy of a private quiz stays private. Players
+  are unaffected (they join with the PIN). An admin changing someone else's
+  quiz is audited (`quiz.visibility`).
+- **Features** (`shared/features.ts`): every question type plus the `reveal`
+  and `wager` settings. Each is either *Everyone* or *Admins only*, set in
+  Admin → Settings → Features (`featureAccess` app setting, audited per
+  feature). A feature never set there gets its default, so a type module with
+  `preview: true` ships as admins-only.
+- **Rules** (server, mirrored by the editor):
+  - Hosts can't add an admins-only feature. Questions that already use it can
+    be kept and edited (`addedRestricted` compares per question id).
+  - Hosts can't import, duplicate or host (`feature_restricted`) a quiz that
+    uses one.
+  - Nobody adds one to a public quiz, or makes a quiz that uses one public
+    (`preview_public`). The admin makes the test quiz private first.
+  - In the editor, hosts don't see the feature. Admins see it marked 🧪, and
+    disabled with a hint in a public quiz.
+- **Releasing** a feature = setting it to Everyone. A public quiz that used a
+  feature before it was held back stays public: others can view it but can't
+  host or copy it.

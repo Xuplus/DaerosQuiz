@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FEATURE_ACCESS } from '../features';
 
 // Site-wide settings an admin changes from the Settings page. Stored per key
 // in app_settings; any key never saved falls back to its default here.
@@ -23,6 +24,8 @@ export const appSettingsSchema = z
     maxGamesPerHost: z.int().min(1).max(20),
     /** Player names in past games are forgotten after this many days; 0 = keep them. */
     nameRetentionDays: z.int().min(0).max(3650),
+    /** Who can use each feature (shared/features.ts); a feature not listed gets its default. */
+    featureAccess: z.record(z.string().max(40), z.enum(FEATURE_ACCESS)),
   })
   .refine((s) => s.signupPolicy !== 'invite' || s.inviteCode.length >= INVITE_CODE_MIN, { path: ['inviteCode'] });
 
@@ -34,6 +37,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   maxPlayersPerGame: PLAYER_CAP,
   maxGamesPerHost: 3,
   nameRetentionDays: 90,
+  featureAccess: {},
 };
 
 export const transferQuizSchema = z.object({ ownerId: z.int().positive() });

@@ -1,4 +1,4 @@
-import type { QuizSummary } from '../../../shared/api';
+import type { QuizSummary, QuizVisibility } from '../../../shared/api';
 import { imagesOf, schemaVersion, type Question, type QuestionType } from '../../../shared/questionTypes';
 import { DEFAULT_SETTINGS, quizSettingsSchema, type QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from './index';
@@ -11,6 +11,7 @@ interface QuizRow {
   description: string;
   language: 'en' | 'es';
   settings_json: string;
+  visibility: QuizVisibility;
   revision: number;
   created_at: number;
   updated_at: number;
@@ -26,6 +27,8 @@ export interface StoredQuiz {
   id: number;
   ownerId: number;
   ownerName: string;
+  /** Private = only the owner and admins see it. */
+  visibility: QuizVisibility;
   revision: number;
   createdAt: number;
   updatedAt: number;
@@ -43,6 +46,10 @@ function loadQuestion(row: QuestionRow): Question {
   }
   return data;
 }
+
+/** Private quizzes are for their owner and admins; to anyone else they don't exist. */
+export const canSee = (quiz: StoredQuiz, user: { id: number; role: string }) =>
+  quiz.visibility === 'public' || quiz.ownerId === user.id || user.role === 'admin';
 
 /** Every image a quiz references (question images and those inside options / items). */
 export function mediaRefsOf(doc: QuizDoc): string[] {
@@ -73,6 +80,7 @@ export function quizzesRepo(db: DB) {
         id: row.id,
         ownerId: row.owner_id,
         ownerName: row.owner_name,
+        visibility: row.visibility === 'private' ? 'private' : 'public',
         revision: row.revision,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -82,14 +90,19 @@ export function quizzesRepo(db: DB) {
 
     /**
      * ownerId set = "My quizzes"; unset = the whole library. Newest first.
+     * `viewerId` hides other people's private quizzes (unset = see all: admins).
      * `deleted` lists the soft-deleted ones instead (admin), newest deletion first.
      */
-    list(opts: { ownerId?: number; search?: string; deleted?: boolean } = {}): QuizSummary[] {
+    list(opts: { ownerId?: number; viewerId?: number; search?: string; deleted?: boolean } = {}): QuizSummary[] {
       const where = [opts.deleted ? 'q.deleted_at IS NOT NULL' : 'q.deleted_at IS NULL'];
       const params: (string | number)[] = [];
       if (opts.ownerId !== undefined) {
         where.push('q.owner_id = ?');
         params.push(opts.ownerId);
+      }
+      if (opts.viewerId !== undefined) {
+        where.push(`(q.visibility = 'public' OR q.owner_id = ?)`);
+        params.push(opts.viewerId);
       }
       const search = opts.search?.trim();
       if (search) {
@@ -99,7 +112,7 @@ export function quizzesRepo(db: DB) {
       }
       const rows = db
         .prepare(
-          `SELECT q.id, q.title, q.description, q.language, q.owner_id, u.display_name AS owner_name, q.updated_at, q.deleted_at,
+          `SELECT q.id, q.title, q.description, q.language, q.visibility, q.owner_id, u.display_name AS owner_name, q.updated_at, q.deleted_at,
              (SELECT COUNT(*) FROM questions x WHERE x.quiz_id = q.id) AS question_count,
              (SELECT json_extract(x.data_json, '$.image') FROM questions x
                 WHERE x.quiz_id = q.id AND json_extract(x.data_json, '$.image') IS NOT NULL
@@ -119,6 +132,7 @@ export function quizzesRepo(db: DB) {
         title: r.title,
         description: r.description,
         language: r.language,
+        visibility: r.visibility === 'private' ? 'private' : 'public',
         ownerId: r.owner_id,
         ownerName: r.owner_name,
         questionCount: r.question_count,
@@ -128,15 +142,15 @@ export function quizzesRepo(db: DB) {
       }));
     },
 
-    create(ownerId: number, doc: QuizDoc): number {
+    create(ownerId: number, doc: QuizDoc, visibility: QuizVisibility = 'public'): number {
       return db.transaction(() => {
         const now = Date.now();
         const info = db
           .prepare(
-            `INSERT INTO quizzes (owner_id, title, description, language, settings_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO quizzes (owner_id, title, description, language, settings_json, visibility, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(ownerId, doc.title, doc.description, doc.language, JSON.stringify(doc.settings), now, now);
+          .run(ownerId, doc.title, doc.description, doc.language, JSON.stringify(doc.settings), visibility, now, now);
         const id = Number(info.lastInsertRowid);
         insertQuestions(id, doc.questions);
         return id;
@@ -163,6 +177,11 @@ export function quizzesRepo(db: DB) {
         insertQuestions(id, doc.questions);
         return { revision: revision + 1, updatedAt: now };
       })();
+    },
+
+    /** Not part of the document, so it doesn't bump the revision (no conflict with an open editor). */
+    setVisibility(id: number, visibility: QuizVisibility): void {
+      db.prepare('UPDATE quizzes SET visibility = ? WHERE id = ?').run(visibility, id);
     },
 
     softDelete(id: number): void {
