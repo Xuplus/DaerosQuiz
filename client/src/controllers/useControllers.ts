@@ -1,29 +1,40 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { MAX_SEATS, seatLights, seatPad, type SeatLights, type SeatPad } from '../../../shared/controllers';
+import { idleLights, lightsCommand, vibrateCommand, type MasterLine } from '../../../shared/controllerSerial';
 import type { Ack, HostGameState, HostPlayer } from '../../../shared/protocol';
 import type { PadButton } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
 import { socket } from '../socket';
 import { simKey } from './keyboard';
+import { useSerialMaster, type MasterSeat, type MasterView } from './serialMaster';
 
 // The presenter page answers for the physical controllers' seats
 // (hardware/CONTROLLERS.md). A press goes to the seat's picks for the current
 // step; once they make an answer (or a bet) it's sent as that seat's. Every seat
 // is a normal player on the server, so scoring and timing stay there.
 //
-// For now the controllers are simulated: the keyboard (keyboard.ts) and the
-// on-screen pads (SeatStrip.tsx). The USB master will plug in here later: its
-// `P` lines call `press`, and each seat's `lights` become its `L` line.
+// The presses come from the USB master (serialMaster.ts: its `P` lines), or,
+// without one, from the keyboard (keyboard.ts) and the on-screen pads
+// (SeatStrip.tsx). Each seat's lights go back to the master as `L` lines.
+
+/** Buzz lengths (ms): a seat joining, and a right answer at the reveal. */
+const BUZZ_JOIN = 120;
+const BUZZ_RIGHT = 250;
 
 export interface SeatView {
   seat: number;
   player: HostPlayer | null;
   lights: SeatLights;
+  /** With a USB master: what it says about this seat's controller. */
+  hw: MasterSeat | null;
 }
 
 export interface Controllers {
   on: boolean;
   setOn(on: boolean): void;
+  /** Where presses come from: the USB master once one is connected, else the keyboard simulator. */
+  source: 'usb' | 'keyboard';
+  master: MasterView;
   seats: SeatView[];
   /** What the buttons do right now (the open question's or the wager's). */
   pad: SeatPad | null;
@@ -59,8 +70,34 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
   const inputs = useRef(new Map<number, Input>());
   const gRef = useRef(g);
   gRef.current = g;
-  /** Seats asked to come online and not seen connected yet (so we ask once). */
-  const asked = useRef(new Set<number>());
+  /** The online state last asked for per seat (so it's asked once per change). */
+  const asked = useRef(new Map<number, boolean>());
+  /** What each seat's controller was last told to light (cleared when it drops off). */
+  const lit = useRef(new Map<number, SeatLights>());
+  /** Seats already buzzed for this step's result. */
+  const buzzed = useRef(new Set<string>());
+  const pressRef = useRef<(seat: number, button: PadButton) => void>(() => {});
+
+  const master = useSerialMaster(
+    on,
+    (l: MasterLine) => {
+      if (l.kind === 'press') pressRef.current(l.seat, l.button);
+      if (l.kind === 'seat' && l.link !== 'on') lit.current.delete(l.seat);
+    },
+    // Letting go of the master: leave its seats in their idle look.
+    () => {
+      const lines = [...lit.current.keys()].map((seat) => lightsCommand(seat, idleLights(seat))!);
+      lit.current.clear();
+      return lines;
+    },
+  );
+  const masterRef = useRef(master);
+  masterRef.current = master;
+  const usb = master.status !== 'off';
+  const ready = master.status === 'ready';
+  if (!ready) lit.current.clear();
+  /** A seat that can play right now: its controller is on (or simulated). */
+  const available = (seat: number) => (usb ? ready && master.seats[seat - 1]?.link === 'on' : true);
 
   const input = (seat: number, game: HostGameState): Input => {
     const step = stepOf(game);
@@ -73,7 +110,8 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
   };
 
   const online = useCallback(
-    (seat: number, isOn: boolean) => socket.emit('host:seat', { seat, name: t(`seat_colour_${seat}`), online: isOn }, () => {}),
+    (seat: number, isOn: boolean, then?: (ok: boolean) => void) =>
+      socket.emit('host:seat', { seat, name: t(`seat_colour_${seat}`), online: isOn }, (r) => then?.(r.ok)),
     [t],
   );
 
@@ -89,18 +127,20 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
     asked.current.clear();
   };
 
-  // Seats already in the game (this page reloaded, or the server restarted) come back online.
+  // Seats follow their controllers: back online when it's on again (or this page
+  // reloaded, or the server restarted), offline when it's switched off or out of range.
   useEffect(() => {
     if (!on || !g) return;
     for (const p of g.players) {
       if (p.seat === null) continue;
-      if (p.connected) asked.current.delete(p.seat);
-      else if (!asked.current.has(p.seat)) {
-        asked.current.add(p.seat);
-        online(p.seat, true);
+      const want = available(p.seat);
+      if (p.connected === want) asked.current.delete(p.seat);
+      else if (asked.current.get(p.seat) !== want) {
+        asked.current.set(p.seat, want);
+        online(p.seat, want);
       }
     }
-  }, [on, g, online]);
+  });
 
   const press = useCallback(
     (seat: number, button: PadButton) => {
@@ -109,7 +149,10 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
       const p = game.players.find((x) => x.seat === seat);
       if (!p || !p.connected) {
         // The big button joins (or wakes a seat that's offline).
-        if (button === 0 || p) online(seat, true);
+        if (button === 0 || p)
+          online(seat, true, (ok) => {
+            if (ok && masterRef.current.status === 'ready') masterRef.current.send(vibrateCommand(seat, BUZZ_JOIN));
+          });
         return;
       }
       const pad = seatPad(game.phase, game.question);
@@ -132,10 +175,11 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
     },
     [on, online],
   );
+  pressRef.current = press;
 
-  // The keyboard simulator.
+  // The keyboard simulator (while no USB master is connected).
   useEffect(() => {
-    if (!on) return;
+    if (!on || usb) return;
     const onKey = (e: KeyboardEvent) => {
       const k = simKey(e.code);
       if (!k || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -145,7 +189,7 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [on, press]);
+  }, [on, usb, press]);
 
   const pad = g ? seatPad(g.phase, g.question) : null;
   const seats: SeatView[] = Array.from({ length: MAX_SEATS }, (_, i) => {
@@ -162,8 +206,26 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
       answered: !!player?.answered || !!s?.sent,
       fraction: player?.fraction ?? null,
     });
-    return { seat, player, lights };
+    return { seat, player, lights, hw: usb ? master.seats[i] : null };
   });
 
-  return { on, setOn, seats, pad, press };
+  // The master's lights and buzzes: only what changed, only to controllers that are on.
+  useEffect(() => {
+    if (!on || !ready || !g) return;
+    for (const { seat, player, lights, hw } of seats) {
+      if (hw?.link !== 'on') continue;
+      const line = lightsCommand(seat, lights, lit.current.get(seat) ?? null);
+      if (line) {
+        master.send(line);
+        lit.current.set(seat, lights);
+      }
+      const key = `${stepOf(g)}:${seat}`;
+      if (g.phase === 'reveal' && player?.fraction === 1 && !buzzed.current.has(key)) {
+        buzzed.current.add(key);
+        master.send(vibrateCommand(seat, BUZZ_RIGHT));
+      }
+    }
+  });
+
+  return { on, setOn, source: usb ? 'usb' : 'keyboard', master, seats, pad, press };
 }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { io as connect, type Socket } from 'socket.io-client';
 import { BUTTON_COLOURS, SEAT_COLOURS, WHITE, seatLights, seatPad, type SeatState } from '../../shared/controllers';
+import { MasterReader, idleLights, lightsCommand, parseMasterLine, vibrateCommand } from '../../shared/controllerSerial';
 import type { ClientToServerEvents, HostGameState, ServerToClientEvents } from '../../shared/protocol';
 import { buttonsPlayable, padKeys, padPress, toPublicQuestion, type Question } from '../../shared/questionTypes';
 import { DEFAULT_SETTINGS, type QuizDoc } from '../../shared/schemas/quiz';
@@ -93,6 +94,50 @@ test('lights: join, answer, lock in, reveal', () => {
   assert.deepEqual(seatLights(s({ phase: 'leaderboard' })).small.map((l) => l.rgb), [null, null, null, null]);
   const bet = seatPad('wager', null)!;
   assert.deepEqual(bet.press([], 4), { picked: ['100'], answer: 100 }, 'wager: ■ = all in');
+});
+
+test('serial: reading the master’s lines (hardware/CONTROLLERS.md §6.1)', () => {
+  assert.deepEqual(parseMasterLine('HELLO DQM 1 100 6 24:6F:28:AA:BB:CC'), { kind: 'hello', version: 1, fw: '100', channel: 6, mac: '24:6F:28:AA:BB:CC' });
+  assert.deepEqual(parseMasterLine('SEAT 2 ON 3890 100 -55\r'), { kind: 'seat', seat: 2, link: 'on', batteryMv: 3890, fw: '100', rssi: -55 });
+  assert.deepEqual(parseMasterLine('SEAT 3 OFF'), { kind: 'seat', seat: 3, link: 'off', batteryMv: null, fw: null, rssi: null });
+  assert.equal(parseMasterLine('SEAT 4 EMPTY')?.kind, 'seat');
+  assert.deepEqual(parseMasterLine('P 2 1'), { kind: 'press', seat: 2, button: 1 });
+  assert.deepEqual(parseMasterLine('P 6 B'), { kind: 'press', seat: 6, button: 0 });
+  assert.deepEqual(parseMasterLine('R 1 4'), { kind: 'release', seat: 1, button: 4 });
+  assert.deepEqual(parseMasterLine('PAIRING 3'), { kind: 'pairing', seat: 3 });
+  assert.deepEqual(parseMasterLine('PAIRING OFF'), { kind: 'pairing_off' });
+  assert.deepEqual(parseMasterLine('PAIRED 3 AA:BB:CC:DD:EE:FF'), { kind: 'paired', seat: 3, mac: 'AA:BB:CC:DD:EE:FF' });
+  assert.deepEqual(parseMasterLine('OK L'), { kind: 'ok', command: 'L' });
+  assert.deepEqual(parseMasterLine('ERR bad_seat'), { kind: 'err', code: 'bad_seat' });
+  assert.deepEqual(parseMasterLine('END'), { kind: 'end' });
+  for (const junk of ['# radio rx 0.4 ms', '', 'P 7 1', 'P 0 1', 'P 1 5', 'P 1 b', 'P 01 1', 'P 1 1 extra', 'SEAT 2 MAYBE', 'HELLO XYZ 1', 'ets Jun  8 2016 00:22:57', 'x'.repeat(300)]) {
+    assert.equal(parseMasterLine(junk), null, junk);
+  }
+
+  // Boot noise before the first HELLO is dropped; lines can arrive in pieces.
+  const r = new MasterReader();
+  assert.deepEqual(r.push('rst:0x1 (POWERON_RESET)\nP 1 1\nHEL'), []);
+  assert.deepEqual(
+    r.push('LO DQM 1 100 1 x\r\nP 1').map((l) => l.kind),
+    ['hello'],
+  );
+  assert.deepEqual(r.push(' B\n# debug\n'), [{ kind: 'press', seat: 1, button: 0 }]);
+  r.reset();
+  assert.deepEqual(r.push('P 1 1\n'), [], 'reopened: wait for HELLO again');
+});
+
+test('serial: the lights and buzz commands (§6.2)', () => {
+  const q = toPublicQuestion(single());
+  const s = (o: Partial<SeatState>) => seatLights({ seat: 3, joined: true, phase: 'open', paused: false, pad: seatPad('open', q), picked: [], answered: false, fraction: null, ...o });
+  const open = s({});
+  assert.equal(lightsCommand(3, open), 'L 3 8e4ec6 e5484d 3e8ef7 e2a400 30a46c');
+  assert.equal(lightsCommand(3, open, open), null, 'nothing changed: nothing sent');
+  const done = s({ picked: ['b'], answered: true });
+  assert.equal(lightsCommand(3, done, open), 'L 3 8e4ec6:f 0 - 0 0', 'lock in: the flash and the chosen button');
+  assert.equal(lightsCommand(3, done, done), null, 'the flash runs once');
+  assert.equal(lightsCommand(1, seatLights({ seat: 1, joined: false, phase: 'lobby', paused: false, pad: null, picked: [], answered: false, fraction: null })), 'L 1 ffffff:p 0 0 0 0');
+  assert.equal(lightsCommand('*', idleLights(1)), 'L * 10243e 0 0 0 0', 'idle: the seat colour at 25 %');
+  assert.equal(vibrateCommand(2, 5000), 'V 2 1000');
 });
 
 function game(questions: Question[]): LiveGame {

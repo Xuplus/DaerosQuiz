@@ -119,6 +119,8 @@ function liveGame(): LiveGame {
 
 test('live: the seed comes with the open question, the moves are replayed, no speed bonus', () => {
   const g = liveGame();
+  // A rain the test bot clears past the goal (it hits a mine early on about half of random seeds).
+  g.seed = 'test-seed-0';
   const ana = join(g, { clientId: 'a', name: 'Ana', now: 0 });
   const bob = join(g, { clientId: 'b', name: 'Bob', now: 0 });
   assert.ok(ana.ok && bob.ok);

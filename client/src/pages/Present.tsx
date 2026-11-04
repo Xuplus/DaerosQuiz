@@ -53,8 +53,8 @@ export function Present() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !g) return;
-      // With controllers on, the letter and number keys are theirs (useControllers).
-      if (pads.on && simKey(e.code)) return;
+      // With simulated controllers, the letter and number keys are theirs (useControllers).
+      if (pads.on && pads.source === 'keyboard' && simKey(e.code)) return;
       const k = e.key.toLowerCase();
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
@@ -67,7 +67,7 @@ export function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on, pads.on]);
+  }, [g, sound.on, pads.on, pads.source]);
 
   if (error) {
     return (
@@ -125,7 +125,7 @@ export function Present() {
 
       <footer className="present-foot">
         {sound.on && sound.blocked ? <span className="present-sound-hint">🔈 {t('present_click_sound')}</span> : <span />}
-        <span className="hint">{t(pads.on ? 'present_keys_seats' : 'present_keys')}</span>
+        <span className="hint">{t(pads.on && pads.source === 'keyboard' ? 'present_keys_seats' : 'present_keys')}</span>
       </footer>
 
       <ReactionLayer max={60} />

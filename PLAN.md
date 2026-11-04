@@ -743,7 +743,7 @@ Settings → Features.
   the goal and how many blew up. The editor has a "▶ Try it" button that plays
   a fresh rain on the spot.
 
-### Phase 16 — physical controllers (web side built, keyboard-simulated)
+### Phase 16 — physical controllers (web side built; firmware next)
 
 Up to 6 buzzer-style controllers (1 big + 4 small buttons, ESP32-C3) talk by
 ESP-NOW to a master ESP32 on the laptop's USB; the presenter page reads it with
@@ -775,6 +775,16 @@ As built (web side):
   the strip under the stage shows clickable pads lit like the hardware. Space
   still advances; pause moves to a header button.
 
-Next: a Web Serial source in `client/src/controllers/` that speaks the serial
-protocol (its `P` lines call `press`, each seat's lights become an `L` line),
-then the firmware.
+- **USB master (Web Serial).** "🔌 Connect controllers" on the strip picks the
+  port (Chrome/Edge); later visits reconnect it without asking, and so does
+  plugging it back in. `HELLO?` every second until it answers, then `SEATS?`
+  every 5 s (also the keep-alive). `P` lines are presses; each seat's lights go
+  out as an `L` line with only the groups that changed; a buzz when a seat joins
+  and on a right answer. Seats follow their controller: on → online, off / out
+  of range / receiver unplugged → offline. With hardware the strip shows only
+  status (✓, battery, switched off, not paired) and a pairing panel (`PAIR n`,
+  `UNPAIR n`). Disconnect switches controllers off. Tested in Chromium against a
+  scripted fake `navigator.serial`.
+
+Next: the firmware (controller and master), then the acceptance tests in the
+spec with real boards.

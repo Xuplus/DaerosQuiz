@@ -512,10 +512,13 @@ before involving the web app.
 
 ## 9. How the web app will use it (for reference)
 
-The software side, phase 16, is built separately. It's summarised here so the
-LED and button behaviour above makes sense.
+The software side (phase 16) is built: `shared/controllerSerial.ts` (this
+serial protocol), `shared/controllers.ts` (lights) and `client/src/controllers/`
+(Web Serial, seats, the on-screen strip). It's summarised here so the LED and
+button behaviour above makes sense.
 
-- **Seats:** in the presenter page, "🎮 Controllers" connects the master. Each
+- **Seats:** in the presenter page, "🎮 Controllers" then "🔌 Connect
+  controllers (USB)" connects the master (the browser asks for the port once). Each
   online seat becomes a player in the game with a seat flag, named "Blue",
   "Orange"… (the host can rename them in the lobby). "Press your big button"
   shows each one ready on screen.
