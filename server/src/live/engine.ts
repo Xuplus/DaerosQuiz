@@ -3,7 +3,7 @@
 // GameManager owns the timers and sockets; this file owns the rules.
 //
 // lobby → ([wager] → intro → open → reveal → [leaderboard])×N → podium → [awards] → ended
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { AWARDS, defaultStyle, type AwardStyle, type GameAward } from '../../../shared/awards';
 import {
   NAME_MAX,
@@ -15,7 +15,8 @@ import {
   type RevealInfo,
 } from '../../../shared/protocol';
 import { isNameAllowed } from '../../../shared/names';
-import { acceptAnswer, grade, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
+import { CATCH_START_MS, TICK_MS } from '../../../shared/catchGame';
+import { acceptAnswer, grade, isUntimed, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
@@ -84,6 +85,8 @@ export interface LiveGame {
   title: string;
   /** Snapshot taken when the game opened; editing the quiz doesn't affect it. */
   doc: QuizDoc;
+  /** Secret: each question's mini-game seed is derived from it (`questionSeed`). */
+  seed: string;
   phase: GamePhase;
   paused: boolean;
   pausedAt: number | null;
@@ -145,6 +148,7 @@ export function createGame(o: {
     hostId: o.hostId,
     title: o.doc.title,
     doc: o.doc,
+    seed: randomBytes(16).toString('hex'),
     phase: 'lobby',
     paused: false,
     pausedAt: null,
@@ -173,6 +177,14 @@ export function createGame(o: {
     persisted: false,
   };
 }
+
+/**
+ * The current question's seed for mini games: the same for every player, new
+ * for every question and game, and not guessable from earlier ones.
+ */
+export const questionSeed = (g: LiveGame) => createHash('sha256').update(`${g.seed}:${g.questionIndex}`).digest('hex').slice(0, 16);
+/** Mini games: answers may be at most this many ticks ahead of the server's clock (a phone's clock is a bit off). */
+const TICK_SLACK = 50;
 
 export const currentQuestion = (g: LiveGame): Question | undefined => g.doc.questions[g.questionIndex];
 export const isOver = (g: LiveGame) => g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
@@ -347,7 +359,7 @@ function closeQuestion(g: LiveGame, now: number): void {
     // Warm-up (0-point) questions don't touch streaks.
     if (q.points > 0) p.streak = fraction === 1 ? p.streak + 1 : 0;
     let points = a
-      ? scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus, speedWeight: s.speedWeight, fraction, responseMs: a.responseMs })
+      ? scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && !isUntimed(q.type), speedWeight: s.speedWeight, fraction, responseMs: a.responseMs })
       : 0;
     // Streak bonus: +10% of the question's points per consecutive correct answer after the first, max +50%.
     if (points > 0 && s.streakBonus && p.streak > 1) points += Math.round(q.points * Math.min(0.5, 0.1 * (p.streak - 1)));
@@ -526,7 +538,9 @@ export function submitAnswer(g: LiveGame, playerId: string, questionIndex: numbe
   if (p.answers.has(questionIndex)) return err('already_answered');
   if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
   const q = currentQuestion(g)!;
-  const accepted = acceptAnswer(q, answer);
+  // A mini game is replayed from the seed, only as far as it can have got by now.
+  const sinceOpen = now - g.openedAt!;
+  const accepted = acceptAnswer(q, answer, { seed: questionSeed(g), maxTicks: Math.floor((sinceOpen - CATCH_START_MS) / TICK_MS) + TICK_SLACK });
   if (!accepted) return err('bad_request');
   const limitMs = q.timeLimitSec * 1000;
   const responseMs = Math.min(limitMs, Math.max(0, now - g.openedAt! - latencyCompMs(p)));

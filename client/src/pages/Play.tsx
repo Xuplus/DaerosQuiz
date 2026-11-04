@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
-import type { Answer } from '../../../shared/questionTypes';
+import { isPlayed, type Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useT } from '../i18n';
@@ -214,7 +214,7 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
       {/* Keyed by question so a half-made answer never carries over. */}
-      <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} />
+      <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} live={{ seed: game.playSeed, clock: game }} />
       {error && <p className="field-error center">{t(`live_err_${error}`)}</p>}
     </section>
   );
@@ -246,7 +246,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       )}
       {/* A picture reveal: the whole picture, clear. */}
       {q?.reveal && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
-      <p className="hint">{t('live_correct_was')}</p>
+      {/* A mini game has no right answer to show: just how mine went. */}
+      {q && !isPlayed(q.type) && <p className="hint">{t('live_correct_was')}</p>}
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       <p className="muted">{t('n_points', { n: me.score })}</p>

@@ -179,7 +179,7 @@ function Stage({ g }: { g: HostGameState }) {
         {g.phase !== 'intro' && (
           <>
             {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
-            <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" />
+            <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ seed: g.playSeed, clock: g }} />
             <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
           </>
         )}

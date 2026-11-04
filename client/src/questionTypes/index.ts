@@ -1,3 +1,4 @@
+import { CATCH_TIME } from '../../../shared/catchGame';
 import { MAX_ITEMS, MAX_PAIRS, MIN_ITEMS, MIN_PAIRS, type MatchPair, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
 
 // Client half of the question-type registry: how to create a fresh question
@@ -68,6 +69,11 @@ export function convertQuestion(
   if (to === 'pin') {
     return { ...base, type: 'pin', target: null, radius: 0.05, maxDistance: 0.25, aspect: 1 };
   }
+  if (to === 'catch') {
+    // A mini game needs a bit of time: 30 s unless the question already allows one.
+    const timeLimitSec = base.timeLimitSec >= CATCH_TIME.min && base.timeLimitSec <= CATCH_TIME.max ? base.timeLimitSec : 30;
+    return { ...base, timeLimitSec, type: 'catch', coins: 30, mines: 12, speed: 'normal', goal: 20 };
+  }
   const scoring = 'scoring' in q ? q.scoring : to === 'order' || to === 'match' ? 'partial' : 'all_or_nothing';
   if (to === 'match') {
     // The list becomes the left column.
@@ -116,6 +122,6 @@ export function cloneQuestion(q: Question): Question {
   return copy;
 }
 
-export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍' };
+export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣' };
 /** Tile colour/shape per option position (colour also carries meaning for colour-blind players via the shape). */
 export const OPTION_SHAPES = ['▲', '◆', '●', '■', '★', '⬢'];

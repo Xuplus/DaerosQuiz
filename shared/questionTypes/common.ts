@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PublicCatch } from './catch';
 
 // Building blocks shared by every question type. See ./index.ts for the registry.
 
@@ -148,6 +149,8 @@ export interface PublicQuestion {
   match?: { left: PublicOption[]; right: PublicOption[] };
   /** Pin on image: the image's width / height (the image is the question's own). */
   pin?: { aspect: number };
+  /** Coin catch: the game's settings (it's played from `PublicGameState.playSeed`). */
+  catch?: PublicCatch;
   /**
    * Picture reveal: how the image clears up. Players get `image: null` until the
    * reveal (the clear picture would give the answer away); the big screen shows it.
@@ -176,7 +179,9 @@ export interface PlayIssue {
     | 'empty_left'
     | 'empty_right'
     | 'need_image'
-    | 'need_target';
+    | 'need_target'
+    | 'bad_game_time'
+    | 'bad_goal';
   option?: number;
 }
 

@@ -13,9 +13,11 @@ import {
   QUESTION_TYPE_IDS,
   TIME_LIMITS,
   WAGER_HINT_MAX,
+  isUntimed,
   ownsImage,
   playIssues,
   roundTo,
+  type CatchQuestion,
   type MatchPair,
   type MatchQuestion,
   type MatchSide,
@@ -31,7 +33,9 @@ import {
   type TrueFalseQuestion,
 } from '../../../shared/questionTypes';
 import { typeFeature, type FeatureId } from '../../../shared/features';
+import { CATCH_LIMITS, CATCH_SPEEDS, CATCH_START_MS, type CatchSpeed } from '../../../shared/catchGame';
 import { scoreAnswer } from '../../../shared/scoring';
+import { CatchField } from '../live/Catch';
 import type { FeatureGate } from '../features';
 import { ImagePicker } from '../ImagePicker';
 import { PinCanvas } from '../live/Pin';
@@ -79,8 +83,10 @@ export function QuestionEditor({
     if ('pairs' in q) pairStash.current = q.pairs;
     onChange(convertQuestion(q, type, labels, stash.current, pairStash.current));
   };
+  // Mini games score what was caught, not how fast.
+  const timed = !isUntimed(q.type);
   const score = (responseMs: number) =>
-    scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus, speedWeight, fraction: 1, responseMs });
+    scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && timed, speedWeight, fraction: 1, responseMs });
 
   return (
     <div className="question-editor">
@@ -150,11 +156,15 @@ export function QuestionEditor({
       </div>
       {q.points > 0 && (
         <>
-          <label className="check">
-            <input type="checkbox" checked={q.speedBonus} onChange={(e) => set('speedBonus', e.target.checked)} />
-            {t('speed_bonus')}
-          </label>
-          <p className="hint">{t('score_hint', { fast: score(0), slow: score(q.timeLimitSec * 1000) })}</p>
+          {timed && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={q.speedBonus} onChange={(e) => set('speedBonus', e.target.checked)} />
+                {t('speed_bonus')}
+              </label>
+              <p className="hint">{t('score_hint', { fast: score(0), slow: score(q.timeLimitSec * 1000) })}</p>
+            </>
+          )}
           {usable('wager', !!q.wager) && (
             <label className="check">
               <input type="checkbox" checked={!!q.wager} onChange={(e) => set('wager', e.target.checked)} />
@@ -197,6 +207,7 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   order: OrderEditor,
   match: MatchEditor,
   pin: PinEditor,
+  catch: CatchEditor,
 };
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
@@ -574,6 +585,88 @@ function PinEditor({ q, onChange }: { q: PinQuestion; onChange: Change<Question>
         </label>
       </div>
       <p className="hint">{t('pin_scoring_hint')}</p>
+    </fieldset>
+  );
+}
+
+function CatchEditor({ q, onChange }: { q: CatchQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<CatchQuestion>) => onChange({ ...q, ...patch });
+  // "Try it": the real game with a fresh rain each time, on this device's clock.
+  const [trial, setTrial] = useState<{ seed: string; startAt: number } | null>(null);
+  const [result, setResult] = useState<{ coins: number; mine: boolean } | null>(null);
+  const start = () => {
+    setResult(null);
+    setTrial({ seed: crypto.randomUUID(), startAt: Date.now() + CATCH_START_MS });
+  };
+  return (
+    <fieldset className="answers catch-editor">
+      <legend>
+        🪣 {t('catch_settings')} <span className="hint">{t('catch_editor_hint')}</span>
+      </legend>
+      <div className="field-row">
+        <label>
+          {t('catch_coins', { n: q.coins })}
+          <input
+            type="range"
+            min={CATCH_LIMITS.coins.min}
+            max={CATCH_LIMITS.coins.max}
+            value={q.coins}
+            onChange={(e) => {
+              const coins = Number(e.target.value);
+              set({ coins, goal: Math.min(q.goal, coins) });
+            }}
+          />
+        </label>
+        <label>
+          {t('catch_mines', { n: q.mines })}
+          <input type="range" min={CATCH_LIMITS.mines.min} max={CATCH_LIMITS.mines.max} value={q.mines} onChange={(e) => set({ mines: Number(e.target.value) })} />
+        </label>
+      </div>
+      <div className="field-row">
+        <label>
+          {t('catch_goal_label', { n: q.goal })}
+          <input type="range" min={1} max={q.coins} value={Math.min(q.goal, q.coins)} onChange={(e) => set({ goal: Number(e.target.value) })} />
+        </label>
+        <label>
+          {t('catch_speed')}
+          <select value={q.speed} onChange={(e) => set({ speed: e.target.value as CatchSpeed })}>
+            {CATCH_SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {t(`catch_speed_${s}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="hint">{t('catch_scoring_hint', { n: q.goal })}</p>
+      <div className="row-actions">
+        <button type="button" className="ghost" onClick={start}>
+          ▶ {t(trial ? 'catch_try_again' : 'catch_try')}
+        </button>
+        {trial && (
+          <button type="button" className="ghost" onClick={() => setTrial(null)}>
+            {t('close')}
+          </button>
+        )}
+        {result && (
+          <span className="hint">
+            {result.mine ? '💥' : '⏱'} 🪙 {result.coins} / {q.goal}
+          </span>
+        )}
+      </div>
+      {trial && (
+        <div className="catch-trial">
+          <CatchField
+            key={trial.seed}
+            settings={q}
+            goal={q.goal}
+            seed={trial.seed}
+            clock={{ startAt: trial.startAt, pausedAt: null, now: Date.now }}
+            play={{ onEnd: (a) => setResult({ coins: a.coins, mine: a.mine }) }}
+          />
+        </div>
+      )}
     </fieldset>
   );
 }

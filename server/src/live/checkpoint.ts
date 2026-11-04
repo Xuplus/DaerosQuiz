@@ -2,6 +2,7 @@
 // live_checkpoints on each phase change (and shortly after other changes), and
 // on shutdown. On boot, recent games come back with every player offline;
 // players rejoin with their clientId, keeping name and score.
+import { randomBytes } from 'crypto';
 import { legacyAnswer, solutionOf, summarizeAnswers } from '../../../shared/questionTypes';
 import { quizDocSchema, type QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
@@ -60,6 +61,7 @@ export function fromSnapshot(json: string): LiveGame | null {
     awards: rest.awards ?? [],
     awardIndex: rest.awardIndex ?? -1,
     wagerEndsAt: rest.wagerEndsAt ?? null,
+    seed: rest.seed ?? randomBytes(16).toString('hex'),
     players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),

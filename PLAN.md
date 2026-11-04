@@ -710,3 +710,35 @@ So new question types (or settings) can be tried before they're official.
 - **Releasing** a feature = setting it to Everyone. A public quiz that used a
   feature before it was held back stays public: others can view it but can't
   host or copy it.
+
+### Phase 15 as built — Coin catch (first mini game, preview)
+
+A WarioWare-style mini game as a question type (`catch`, 🪣 "Coin catch"),
+shipped with `preview: true`, so it's admins-only until released in
+Settings → Features.
+
+- **The game:** coins and mines rain down; players drag a bucket (finger,
+  mouse, or ←/→ / A/D) to catch coins. A mine in the bucket ends their game,
+  but they keep the coins they caught. The settings are the number of coins and
+  mines, the speed (the rain speeds up as it goes) and the goal: coins for full
+  points. A player scores points × min(1, coins / goal). There's no speed bonus
+  (`untimed` in the registry). Length = the question's time limit (10 s–2 min).
+- **Runs on the phone** (`shared/catchGame.ts`): a deterministic integer
+  simulation in 40 ms ticks, timed by the server clock: tick 0 is
+  `openedAt + 1.5 s`, and it ends 1 s before `closesAt`. Nothing goes over the
+  network while it's played. At the end the phone sends one answer: its claimed
+  outcome plus the bucket's target for every tick (≤ 3,000 ints).
+- **Server-authoritative anyway:** each game has a secret `seed`, and each
+  question's seed is `sha256(seed:index)`. It goes to everyone (`playSeed`)
+  only while the question is open, so all phones and the big screen get the
+  same rain. The engine passes `{ seed, maxTicks }` to `acceptAnswer`, and the
+  type's `settle` replays the moves, capped at the ticks the server clock
+  allows. The phone's claim is ignored. Only `{ coins, mine, ticks }` is stored.
+  A bot that computes a perfect path from the seed is still possible; it's a
+  party game.
+- **Screens:** the phone shows a canvas (sprites, "+1" pops, an explosion,
+  and a vibration at the end). Moves are kept in `sessionStorage`, so a reload
+  carries on. The big screen and the host screen show the same rain with no
+  bucket. The reveal shows a "coins caught" chart, the top 3, how many reached
+  the goal and how many blew up. The editor has a "▶ Try it" button that plays
+  a fresh rain on the spot.

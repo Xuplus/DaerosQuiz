@@ -6,7 +6,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 export interface HelloRequest {
   protocol: number;
@@ -96,6 +96,8 @@ export interface PublicGameState {
   readMs: number;
   openedAt: number | null;
   closesAt: number | null;
+  /** While a mini game (Coin catch) is open: its seed, so every phone plays the same rain. */
+  playSeed: string | null;
   reveal: RevealInfo | null;
   leaderboard: LeaderboardEntry[] | null;
   /** Whether players may send emoji reactions right now (host setting + phase). */

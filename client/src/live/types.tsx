@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ownsImage, type Answer, type AnswerSummary, type NumberSummary, type Point, type PublicOption, type PublicQuestion, type QuestionType, type Solution } from '../../../shared/questionTypes';
+import { CATCH_START_MS } from '../../../shared/catchGame';
+import type { RevealClock } from '../../../shared/reveal';
+import { ownsImage, type Answer, type CatchAnswer, type AnswerSummary, type NumberSummary, type Point, type PublicOption, type PublicQuestion, type QuestionType, type Solution } from '../../../shared/questionTypes';
 import { useLang, useT, type Lang } from '../i18n';
 import { mediaUrl } from '../media';
 import { ChoiceTile, choicesOf, type Choice } from './components';
 import { PinCanvas, type Ring } from './Pin';
+import { CatchField, type CatchClock } from './Catch';
+import { serverNow } from '../socket';
 
 // The live half of the question-type registry: what each type looks like on
 // the player's phone and on the shared screens (presenter, host, report).
@@ -17,9 +21,15 @@ export interface RevealData {
   answered: number;
 }
 
+/** The live question's clock and its mini-game seed (`PublicGameState.playSeed`). */
+export interface LivePlay {
+  seed: string | null;
+  clock: RevealClock;
+}
+
 export interface TypeUi {
   /** Phone, question open: pick / type / order, then `send`. Remounted per question. */
-  Input(p: { q: PublicQuestion; order: string[] | null; disabled: boolean; send: (a: Answer) => void }): ReactNode;
+  Input(p: { q: PublicQuestion; order: string[] | null; disabled: boolean; send: (a: Answer) => void; live: LivePlay }): ReactNode;
   /** Phone, once answered. */
   Locked(p: { q: PublicQuestion; answer: Answer; order: string[] | null }): ReactNode;
   /** Phone, reveal: the right answer, and how mine compares. */
@@ -28,7 +38,7 @@ export interface TypeUi {
    * Shared screens: the question's answers while open, the room's answers at
    * the reveal. `peek` is the host's own "show answer" (never on the presenter).
    */
-  Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant }): ReactNode;
+  Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant; live?: LivePlay }): ReactNode;
 }
 export type BoardVariant = 'present' | 'host' | 'report';
 
@@ -751,6 +761,99 @@ const pinUi: TypeUi = {
   Board: PinBoard,
 };
 
+// ------------------------------------------------------------------- catch
+
+const isCatch = (a: Answer | null): a is CatchAnswer => !!a && typeof a === 'object' && !Array.isArray(a) && 'coins' in a;
+const catchSettings = (q: PublicQuestion) => ({ timeLimitSec: q.timeLimitSec, coins: q.catch?.coins ?? 0, mines: q.catch?.mines ?? 0, speed: q.catch?.speed ?? 'normal' });
+/** The live game's clock for the mini game: it starts a moment after the question opens. */
+const liveCatchClock = ({ clock }: LivePlay): CatchClock => ({
+  startAt: clock.phase === 'open' && clock.openedAt !== null ? clock.openedAt + CATCH_START_MS : null,
+  pausedAt: clock.pausedAt,
+  now: serverNow,
+});
+
+function CatchInput({ q, send, live }: Parameters<TypeUi['Input']>[0]) {
+  const t = useT();
+  if (!q.catch || !live.seed) return <p className="muted center">{t('loading')}</p>;
+  return <CatchField settings={catchSettings(q)} goal={q.catch.goal} seed={live.seed} clock={liveCatchClock(live)} play={{ onEnd: send, storageKey: `dq.catch.${live.seed}` }} />;
+}
+
+function CatchOutcome({ a, goal }: { a: CatchAnswer; goal: number }) {
+  const t = useT();
+  return (
+    <div className="catch-outcome">
+      <p className="catch-outcome-icon" aria-hidden>
+        {a.mine ? '💥' : '⏱'}
+      </p>
+      <p className="big-number">🪙 {a.coins}</p>
+      <p className="hint">{t(a.coins >= goal ? 'catch_goal_reached' : 'catch_goal', { n: goal })}</p>
+    </div>
+  );
+}
+
+function CatchBoard({ q, reveal, variant, live }: Parameters<TypeUi['Board']>[0]) {
+  const t = useT();
+  const s = reveal?.summary.kind === 'catch' ? reveal.summary : null;
+  if (!s || !reveal) {
+    // While open: the same rain the phones play, without a bucket.
+    return (
+      <div className={`catch-board board-${variant}`}>
+        <p className="hint">🪣 {t('live_catch_board', { n: q.catch?.goal ?? 0 })}</p>
+        {live?.seed && q.catch && variant !== 'report' && <CatchField settings={catchSettings(q)} goal={q.catch.goal} seed={live.seed} clock={liveCatchClock(live)} />}
+      </div>
+    );
+  }
+  const most = Math.max(1, ...s.bars);
+  const medals = ['🥇', '🥈', '🥉'];
+  return (
+    <div className={`catch-board board-${variant}`}>
+      <div className="catch-bars" role="img" aria-label={t('catch_chart')}>
+        {s.bars.map((n, i) => {
+          const from = i * s.width;
+          const to = Math.min(s.coins, from + s.width - 1);
+          return (
+            <div key={i} className={`catch-bar ${from >= s.goal ? 'goal' : ''}`}>
+              <span className="catch-bar-count">{n || ''}</span>
+              <span className="catch-bar-fill" style={{ height: `${(100 * n) / most}%` }} />
+              <span className="catch-bar-label">{from === to ? from : `${from}–${to}`}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="number-stats">
+        {s.best.length > 0 && (
+          <ol className="closest">
+            {s.best.map((b, i) => (
+              <li key={i}>
+                <span>{medals[i]}</span>
+                <span className="closest-name">{b.name || '—'}</span>
+                <span>
+                  🪙 {b.coins}
+                  {b.mine ? ' 💥' : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="hint">
+          🎯 {t('catch_reached_n', { n: s.reached, total: reveal.answered, goal: s.goal })} · 💥 {t('catch_exploded_n', { n: s.exploded })}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const catchUi: TypeUi = {
+  Input: CatchInput,
+  Locked: ({ q, answer }) => (isCatch(answer) ? <CatchOutcome a={answer} goal={q.catch?.goal ?? 0} /> : null),
+  Result: function Result({ solution, answer }) {
+    const t = useT();
+    if (solution.kind !== 'catch') return null;
+    return isCatch(answer) ? <CatchOutcome a={answer} goal={solution.goal} /> : <p className="hint">{t('catch_goal', { n: solution.goal })}</p>;
+  },
+  Board: CatchBoard,
+};
+
 // ---------------------------------------------------------------- registry
 
 export const TYPE_UIS: Record<QuestionType, TypeUi> = {
@@ -761,6 +864,7 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
   order: orderUi,
   match: matchUi,
   pin: pinUi,
+  catch: catchUi,
 };
 
 const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;

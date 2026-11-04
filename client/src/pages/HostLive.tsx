@@ -236,7 +236,7 @@ function HostStage({ g }: { g: HostGameState }) {
             </button>
           )}
         </div>
-        <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={peek ? g.solution : null} variant="host" />
+        <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={peek ? g.solution : null} variant="host" live={{ seed: g.playSeed, clock: g }} />
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </div>
     );

@@ -773,3 +773,51 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .feature-list { display: grid; gap: 0.25rem; max-width: 34rem; }
 .feature-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-direction: row; margin: 0; }
 .feature-row select { width: auto; }
+
+/* Coin catch (mini game): a 2:3 field that fits the screen's height. */
+.catch-field {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  width: min(100%, calc((100dvh - 250px) * 2 / 3));
+  min-width: 200px;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(#26305e, #141a33 70%, #2c2440);
+  border: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.catch-field canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.catch-field.playing canvas { cursor: ew-resize; }
+.catch-hud {
+  position: absolute; top: 8px; left: 10px;
+  font-size: 1.5rem; font-weight: 800;
+  text-shadow: 0 2px 4px #0008;
+  pointer-events: none;
+}
+.catch-hud .catch-goal { font-size: 1rem; font-weight: 600; color: var(--muted); }
+.catch-hud.reached .catch-goal { color: var(--ok); }
+.catch-banner {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 2rem; font-weight: 800; text-align: center;
+  text-shadow: 0 3px 8px #000a;
+  flex-direction: column; gap: 10px; padding: 0 16px;
+  pointer-events: none;
+  animation: pop-in 0.3s ease-out;
+}
+.catch-banner small { font-size: 1rem; font-weight: 600; }
+.catch-outcome { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.catch-outcome-icon { font-size: 3.5rem; margin: 0; animation: pop-in 0.4s ease-out; }
+.catch-board { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.present .catch-field { width: min(100%, calc(56vh * 2 / 3)); }
+.catch-bars { display: flex; align-items: flex-end; gap: 4px; width: 100%; max-width: 520px; height: 160px; }
+.catch-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.catch-bar-fill { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--muted); }
+.catch-bar.goal .catch-bar-fill { background: #f5b700; }
+.catch-bar-count { font-size: 0.8rem; font-weight: 700; }
+.catch-bar-label { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+.present .catch-bars { height: 30vh; max-width: 900px; }
+.catch-trial { margin-top: 10px; }
+.catch-trial .catch-field { width: min(100%, 320px); }

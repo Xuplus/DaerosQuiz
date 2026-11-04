@@ -3,9 +3,9 @@
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
-import { isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
+import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, currentQuestion, isOver, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -35,6 +35,8 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     readMs: g.doc.settings.readSeconds * 1000,
     openedAt: g.openedAt,
     closesAt: g.closesAt,
+    // Only once it's open: knowing the rain during the intro would be a head start.
+    playSeed: q && g.phase === 'open' && isPlayed(q.type) ? questionSeed(g) : null,
     reveal: g.phase === 'reveal' ? g.reveal : null,
     leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),

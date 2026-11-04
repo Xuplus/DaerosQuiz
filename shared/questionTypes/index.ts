@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { catchSchema, catchType, type CatchSolution, type CatchSummary } from './catch';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
 import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion, RevealSettings } from './common';
 import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
@@ -23,20 +24,21 @@ export const QUESTION_TYPES = {
   order: orderType,
   match: matchType,
   pin: pinType,
+  catch: catchType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
 export const QUESTION_TYPE_IDS = Object.keys(QUESTION_TYPES) as QuestionType[];
 
-export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema, matchSchema, pinSchema]);
+export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema, matchSchema, pinSchema, catchSchema]);
 export type Question = z.infer<typeof questionSchema>;
 
 /** A player's answer, of whichever type (boolean, option id(s), number, item ids, links, a point). */
 export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
 /** What's right: shown at the reveal (and to the host if they peek). */
-export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution;
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution;
 /** How the room answered: the reveal's chart, the report's breakdown. */
-export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary;
+export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary;
 
 /** What every type module provides (the optional parts only make sense for some). */
 interface TypeDef<Q, A> {
@@ -69,6 +71,21 @@ interface TypeDef<Q, A> {
    * Settings → Features (see shared/features.ts).
    */
   preview?: true;
+  /** The score doesn't depend on how fast the answer came (a mini game): the speed bonus doesn't apply. */
+  untimed?: true;
+  /**
+   * A mini game played on the phone: turn what the player sent (their moves)
+   * into the outcome, played again from this game's seed. Null if it can't be.
+   */
+  settle?(q: Q, a: A, ctx: PlayContext): A | null;
+}
+
+/** What a live game knows about a question being played (for `settle`). */
+export interface PlayContext {
+  /** This question's seed in this game (sent to players when it opens). */
+  seed: string;
+  /** The most game ticks that can have been played by now. */
+  maxTicks: number;
 }
 
 // The modules are typed per question type; these dispatchers narrow once
@@ -86,11 +103,14 @@ export function playIssues(q: Question): PlayIssue[] {
  * Validate a player's answer: the right shape for the type and fitting this
  * question. Returns it normalised (wrapped, since `false` is a valid answer), or null.
  */
-export function acceptAnswer(q: Question, answer: unknown): { answer: Answer } | null {
+export function acceptAnswer(q: Question, answer: unknown, ctx?: PlayContext): { answer: Answer } | null {
   const d = def(q.type);
   const parsed = d.answerSchema.safeParse(answer);
   if (!parsed.success) return null;
-  const ok = d.accept(q, parsed.data);
+  // Answers sent in a live game are settled (mini games); stored ones already were.
+  const settled = d.settle && ctx ? d.settle(q, parsed.data, ctx) : parsed.data;
+  if (settled === null) return null;
+  const ok = d.accept(q, settled);
   return ok === null ? null : { answer: ok as Answer };
 }
 
@@ -113,6 +133,16 @@ export function toPublicQuestion(q: Question): PublicQuestion {
 /** Whether the type is marked as a preview in its module (admins-only until released). */
 export function isPreviewType(type: QuestionType): boolean {
   return def(type).preview === true;
+}
+
+/** Whether the speed bonus applies to this type (not to mini games). */
+export function isUntimed(type: QuestionType): boolean {
+  return def(type).untimed === true;
+}
+
+/** Whether the type is played on the phone and settled from a seed (it needs `PublicGameState.playSeed`). */
+export function isPlayed(type: string): boolean {
+  return type in QUESTION_TYPES && !!def(type as QuestionType).settle;
 }
 
 /** Whether the type's image is its answer area (Pin on image). */
@@ -189,4 +219,5 @@ export type { MultiQuestion } from './multi';
 export { MAX_DECIMALS, NUMBER_LIMIT, UNIT_MAX, roundTo, type NumberQuestion, type NumberSolution, type NumberSummary } from './number';
 export { MAX_ITEMS, MIN_ITEMS, type OrderItem, type OrderQuestion, type OrderSolution, type OrderSummary } from './order';
 export { MAX_PAIRS, MIN_PAIRS, type MatchPair, type MatchQuestion, type MatchSide, type MatchSolution, type MatchSummary } from './match';
+export { BEST_CATCHERS, catchAnswerSchema, type CatchAnswer, type CatchQuestion, type CatchSolution, type CatchSummary, type PublicCatch } from './catch';
 export { pinDistance, type PinQuestion, type PinSolution, type PinSummary } from './pin';
