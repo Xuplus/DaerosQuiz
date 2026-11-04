@@ -743,7 +743,7 @@ Settings → Features.
   the goal and how many blew up. The editor has a "▶ Try it" button that plays
   a fresh rain on the spot.
 
-### Phase 16 — physical controllers (web side built; firmware next)
+### Phase 16 — physical controllers (web side and firmware built; boards next)
 
 Up to 6 buzzer-style controllers (1 big + 4 small buttons, ESP32-C3) talk by
 ESP-NOW to a master ESP32 on the laptop's USB; the presenter page reads it with
@@ -786,5 +786,19 @@ As built (web side):
   `UNPAIR n`). Disconnect switches controllers off. Tested in Chromium against a
   scripted fake `navigator.serial`.
 
-Next: the firmware (controller and master), then the acceptance tests in the
-spec with real boards.
+- **Firmware** (`hardware/firmware/`, Arduino-ESP32 3.x; README there).
+  Controller: buttons polled at ~1 kHz with an eager debounce (the wake-up
+  press and its release aren't sent), an outbox with one packet in the air
+  (a failed press is re-sent with the same seq), search → connected → lost
+  after 5 s, pairing by channel hopping, lights at 50 fps under a ~200 mA cap,
+  low-battery blink, sleep on `SLEEP` / 15 min idle / 2 min without a master /
+  empty battery, USB debug commands. Master: callbacks only queue (presses
+  first), per-seat duplicate drop, ON/OFF reports, the serial commands (parser
+  in `commands.h`), keep folded into a per-seat look that is always sent whole
+  (re-sent on comeback or a "fresh" `HELLO`), idle lights 15 s after the app
+  goes quiet, BOOT-button pairing, status LED. Both compile against core
+  3.3.10; the pure parts have native tests (`test/run.sh`). Two small protocol
+  additions: HELLO flag bit 3 "fresh", and `batt_mv` 0 = no reading (shown as
+  no reading by the web app).
+
+Next: the acceptance tests in the spec (§8) with real boards.

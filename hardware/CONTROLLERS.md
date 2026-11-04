@@ -184,7 +184,8 @@ most of it).
   - Note that core 3.x changed the ESP-NOW receive callback to
     `(const esp_now_recv_info_t*, const uint8_t*, int)`.
 - **Source:** `hardware/firmware/controller/`. The packet definitions shared
-  with the master are in `hardware/firmware/common/dq_radio.h`.
+  with the master are in `hardware/firmware/common/dq_radio.h`. How to build,
+  flash and debug both firmwares: [`firmware/README.md`](./firmware/README.md).
 
 ### 3.1 Start-up
 
@@ -297,7 +298,7 @@ allows 250).
 
 | Type | Name | Payload | When |
 |---|---|---|---|
-| `0x01` | `HELLO` | `fw` u16, `batt_mv` u16, `flags` u8 (bit 0 woke from sleep, bit 1 low battery, bit 2 pairing), `held` u8 | at start-up, then every 2 s |
+| `0x01` | `HELLO` | `fw` u16, `batt_mv` u16, `flags` u8 (bit 0 woke from sleep, bit 1 low battery, bit 2 pairing, bit 3 fresh: no `LIGHTS` since it connected), `held` u8. `batt_mv` is 0 when there's no reading (on USB, no battery) | at start-up, then every 2 s |
 | `0x02` | `PRESS` | `button` u8 (0 big, 1–4), `held` u8 | button down |
 | `0x03` | `RELEASE` | `button` u8, `held` u8 | button up |
 | `0x04` | `PAIR_REQ` | `fw` u16 | broadcast to `FF:FF:FF:FF:FF:FF`, in pairing mode |
@@ -340,6 +341,8 @@ reboots and battery changes.
   2. The controller stores the master and the seat, then flashes its seat
      colour and buzzes.
   3. If that MAC already had another seat, it moves.
+  4. If the controller asks again within 5 s (its `PAIR_ACK` was lost), the
+     master answers it again.
 - **Default seat colours** (the master's, sent in `PAIR_ACK`/`WELCOME`; the
   web app shows the same ones on screen):
   - 1 blue `3e8ef7`, 2 orange `f76b15`, 3 purple `8e4ec6`
@@ -365,7 +368,7 @@ Fields are separated by single spaces.
 | Line | Meaning |
 |---|---|
 | `HELLO DQM 1 <fw> <channel> <mac>` | at boot and in answer to `HELLO?`. `1` = the serial protocol version |
-| `SEAT <n> ON <batt_mv> <fw> <rssi>` | seat *n*'s controller connected; repeated every 10 s while connected (battery and signal) |
+| `SEAT <n> ON <batt_mv> <fw> <rssi>` | seat *n*'s controller connected; repeated every 10 s while connected (battery and signal). `batt_mv` 0 = no reading |
 | `SEAT <n> OFF` | no packet from it for 6 s |
 | `SEAT <n> EMPTY` | no controller paired to this seat (only in answer to `SEATS?`) |
 | `P <n> <b>` | seat *n* pressed button `b` ∈ `B 1 2 3 4` |
@@ -447,7 +450,11 @@ firmware is running.
     gets radio acks; broadcast doesn't).
   - Each `LIGHTS` packet gets a new `seq`. If a send fails, retry up to 3
     times. The latest `LIGHTS` per seat is kept and re-sent when that seat
-    comes back online.
+    comes back online, or when its `HELLO` says "fresh" (it restarted).
+  - The master folds `-` (keep) into what it keeps per seat and always sends
+    the whole look, so a re-sent `LIGHTS` changes nothing. The controller
+    doesn't restart an effect that is set again unchanged (a `flash` runs
+    once).
 - **App keep-alive:** if no line comes from the laptop for **15 s** (the
   browser tab was closed), the master sends every seat a `LIGHTS` of "seat
   colour at 25 %", so nobody is left with a stale "answer now" light.
@@ -483,8 +490,9 @@ before involving the web app.
 1. **Each controller on the bench:** start-up shows the rainbow (every LED
    works). Every button gives a `P n b` / `R n b` pair, and holding big + 1
    for 3 s enters pairing.
-2. **Latency:** have the master print `#` lines with the time from radio receive
-   to the serial write (should be < 2 ms). Then, filming at 240 fps, the time
+2. **Latency:** send the master `# latency on`: it then prints a `#` line with
+   the time from radio receive to the serial write after each press (should be
+   < 2 ms). Then, filming at 240 fps, the time
    from the button going down to the line in the monitor on the laptop's screen
    should be ≤ 40 ms.
 3. **Six at once:** all 6 controllers mashed for 60 s. Compare press counts
@@ -512,7 +520,8 @@ before involving the web app.
 
 ## 9. How the web app will use it (for reference)
 
-The software side (phase 16) is built: `shared/controllerSerial.ts` (this
+The firmware is in `hardware/firmware/` (see its README). The software side
+(phase 16) is built too: `shared/controllerSerial.ts` (this
 serial protocol), `shared/controllers.ts` (lights) and `client/src/controllers/`
 (Web Serial, seats, the on-screen strip). It's summarised here so the LED and
 button behaviour above makes sense.

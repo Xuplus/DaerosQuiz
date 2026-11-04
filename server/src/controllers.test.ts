@@ -99,6 +99,7 @@ test('lights: join, answer, lock in, reveal', () => {
 test('serial: reading the master’s lines (hardware/CONTROLLERS.md §6.1)', () => {
   assert.deepEqual(parseMasterLine('HELLO DQM 1 100 6 24:6F:28:AA:BB:CC'), { kind: 'hello', version: 1, fw: '100', channel: 6, mac: '24:6F:28:AA:BB:CC' });
   assert.deepEqual(parseMasterLine('SEAT 2 ON 3890 100 -55\r'), { kind: 'seat', seat: 2, link: 'on', batteryMv: 3890, fw: '100', rssi: -55 });
+  assert.equal((parseMasterLine('SEAT 2 ON 0 100 -55') as { batteryMv: number | null }).batteryMv, null, 'no battery reading');
   assert.deepEqual(parseMasterLine('SEAT 3 OFF'), { kind: 'seat', seat: 3, link: 'off', batteryMv: null, fw: null, rssi: null });
   assert.equal(parseMasterLine('SEAT 4 EMPTY')?.kind, 'seat');
   assert.deepEqual(parseMasterLine('P 2 1'), { kind: 'press', seat: 2, button: 1 });

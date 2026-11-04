@@ -57,7 +57,7 @@ export function parseMasterLine(raw: string): MasterLine | null {
       const link = f[1] === 'ON' ? 'on' : f[1] === 'OFF' ? 'off' : f[1] === 'EMPTY' ? 'empty' : null;
       if (seat === null || link === null) return null;
       return link === 'on'
-        ? { kind: 'seat', seat, link, batteryMv: intOr(f[2]), fw: f[3] ?? null, rssi: intOr(f[4]) }
+        ? { kind: 'seat', seat, link, batteryMv: intOr(f[2]) || null /* 0: no battery reading (on USB) */, fw: f[3] ?? null, rssi: intOr(f[4]) }
         : { kind: 'seat', seat, link, batteryMv: null, fw: null, rssi: null };
     }
     case 'P':
