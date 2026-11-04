@@ -742,3 +742,15 @@ Settings → Features.
   bucket. The reveal shows a "coins caught" chart, the top 3, how many reached
   the goal and how many blew up. The editor has a "▶ Try it" button that plays
   a fresh rain on the spot.
+
+### Phase 16 (planned) — physical controllers
+
+Up to 6 buzzer-style controllers (1 big + 4 small buttons, ESP32-C3) talk by
+ESP-NOW to a master ESP32 on the laptop's USB; the presenter page reads it with
+Web Serial and plays each controller as a seat in a normal online game, so
+scoring stays on the server and phones can join too. Hardware, firmware and the
+radio/serial protocols: [`hardware/CONTROLLERS.md`](./hardware/CONTROLLERS.md).
+Software plan: seats as players flagged as owned by the host's screen, a
+per-type "playable with buttons" check in the registry (skip-or-cancel before
+starting), button k = tile k in the TV's order, and a keyboard simulation of
+the 6 seats to build it before the hardware exists.
