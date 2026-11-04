@@ -743,14 +743,38 @@ Settings → Features.
   the goal and how many blew up. The editor has a "▶ Try it" button that plays
   a fresh rain on the spot.
 
-### Phase 16 (planned) — physical controllers
+### Phase 16 — physical controllers (web side built, keyboard-simulated)
 
 Up to 6 buzzer-style controllers (1 big + 4 small buttons, ESP32-C3) talk by
 ESP-NOW to a master ESP32 on the laptop's USB; the presenter page reads it with
 Web Serial and plays each controller as a seat in a normal online game, so
 scoring stays on the server and phones can join too. Hardware, firmware and the
 radio/serial protocols: [`hardware/CONTROLLERS.md`](./hardware/CONTROLLERS.md).
-Software plan: seats as players flagged as owned by the host's screen, a
-per-type "playable with buttons" check in the registry (skip-or-cancel before
-starting), button k = tile k in the TV's order, and a keyboard simulation of
-the 6 seats to build it before the hardware exists.
+
+As built (web side):
+- **Seats are players.** `LivePlayer.seat` (1–6, clientId `seat:N`, which no
+  phone can use). The presenter's host socket owns them: `host:seat` joins or
+  wakes one (no name blocklist: the host is trusted), `host:seatAnswer` /
+  `host:seatBet` answer for it. When that socket goes, its seats go offline, so
+  nobody waits for them. They get the presenter's RTT credit. Kicking a seat
+  doesn't ban it.
+- **Pads in the registry.** A type that fits the buttons has a `pad`
+  (`shared/questionTypes/pad.ts`): button k = the k-th tile on screen.
+  `pickOnePad` (true/false, single), `togglePad` (multi: tick, send with the
+  big one), `sequencePad` (order: press in order, the last fills itself in, big
+  = start over); ≤ 4 options. The wager's pad is the four stakes.
+- **Buttonless questions** (no pad, or too many options) block `host:start` in
+  a game with seats (`seats_incompatible`); the lobby lists them and
+  `host:skip` drops them from that game's copy of the quiz.
+- **Lights** are pure (`seatLights` in `shared/controllers.ts`), shaped like the
+  serial `L` line: join = white pulse, options in tile colours, ticked = white,
+  big = white pulse when pressing it does something, locked in = seat-colour
+  flash, reveal = green / amber / red flash.
+- **Simulator.** 🎮 on the presenter turns it on (remembered per tab): rows
+  1–5, 6–0, Q–T, Y–P, A–G, Z–B are the six controllers (▲ ◆ ● ■ then big), and
+  the strip under the stage shows clickable pads lit like the hardware. Space
+  still advances; pause moves to a header button.
+
+Next: a Web Serial source in `client/src/controllers/` that speaks the serial
+protocol (its `P` lines call `press`, each seat's lights become an `L` line),
+then the firmware.

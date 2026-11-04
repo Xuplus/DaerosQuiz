@@ -5,6 +5,7 @@ import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion, RevealSettin
 import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
 import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
+import type { PadButton, PadDef } from './pad';
 import { orderSchema, orderType, type OrderSolution, type OrderSummary } from './order';
 import { pinSchema, pinType, type PinSolution, type PinSummary } from './pin';
 import { single, singleSchema } from './single';
@@ -78,6 +79,8 @@ interface TypeDef<Q, A> {
    * into the outcome, played again from this game's seed. Null if it can't be.
    */
   settle?(q: Q, a: A, ctx: PlayContext): A | null;
+  /** How a seat answers with a physical controller's buttons (absent: it can't). */
+  pad?: PadDef<A>;
 }
 
 /** What a live game knows about a question being played (for `settle`). */
@@ -155,6 +158,30 @@ export function revealOf(q: Question): RevealSettings | null {
   return q.image && q.reveal && !ownsImage(q.type) ? q.reveal : null;
 }
 
+const padOf = (type: string) => (type in QUESTION_TYPES ? def(type as QuestionType).pad : undefined);
+
+/** What controller buttons 1–4 stand for on this question, or null if it can't be played with buttons. */
+export function padKeys(p: PublicQuestion): string[] | null {
+  return padOf(p.type)?.keys(p) ?? null;
+}
+
+/** A controller press on this question: the seat's new picks, and its answer once complete. Null if it can't be played with buttons. */
+export function padPress(p: PublicQuestion, picked: string[], button: PadButton): { picked: string[]; answer?: unknown } | null {
+  const pad = padOf(p.type);
+  const keys = pad?.keys(p);
+  return pad && keys ? pad.press(keys, picked, button) : null;
+}
+
+/** How to answer this question with the buttons, when one press isn't enough (an i18n key). */
+export function padHelp(p: PublicQuestion): string | null {
+  return padOf(p.type)?.help ?? null;
+}
+
+/** Whether the question can be answered with a controller's buttons. */
+export function buttonsPlayable(q: Question): boolean {
+  return padKeys(toPublicQuestion(q)) !== null;
+}
+
 export function solutionOf(q: Question): Solution {
   return def(q.type).solution(q);
 }
@@ -212,6 +239,7 @@ export function schemaVersion(type: QuestionType): number {
 }
 
 export * from './common';
+export { PAD_BUTTONS, pickOnePad, type PadButton, type PadDef } from './pad';
 export type { ChoiceSolution, ChoiceSummary } from './choice';
 export type { TrueFalseQuestion } from './trueFalse';
 export type { SingleQuestion } from './single';

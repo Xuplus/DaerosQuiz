@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sequencePad } from './pad';
 import { baseFields, commonIssues, emptyOptionIssues, itemId, mediaRef, publicBase, publicOptions, seededShuffle, type AnswerEntry, type PlayIssue, type PublicQuestion } from './common';
 
 // Order it: put 3–6 items in sequence. The author lists them in the right
@@ -68,6 +69,8 @@ export const orderType = {
     return n / q.items.length;
   },
   toPublic: (q: OrderQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(scrambled(q)) }),
+  /** Controllers: press the items in order (up to 4 items). */
+  pad: sequencePad,
   solution: (q: OrderQuestion): OrderSolution => ({ kind: 'order', order: q.items.map((it) => it.id) }),
   summarize(q: OrderQuestion, entries: AnswerEntry<string[]>[]): OrderSummary {
     return {

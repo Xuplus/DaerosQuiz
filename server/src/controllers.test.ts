@@ -1,0 +1,237 @@
+// Physical controllers: the button pads per question type, what the seats'
+// lights show, seats as players in the engine, and the presenter's socket events.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { io as connect, type Socket } from 'socket.io-client';
+import { BUTTON_COLOURS, SEAT_COLOURS, WHITE, seatLights, seatPad, type SeatState } from '../../shared/controllers';
+import type { ClientToServerEvents, HostGameState, ServerToClientEvents } from '../../shared/protocol';
+import { buttonsPlayable, padKeys, padPress, toPublicQuestion, type Question } from '../../shared/questionTypes';
+import { DEFAULT_SETTINGS, type QuizDoc } from '../../shared/schemas/quiz';
+import { hashPassword } from './auth/password';
+import { usersRepo } from './db/users';
+import { fromSnapshot, toSnapshot } from './live/checkpoint';
+import { createGame, join, joinSeat, next, removePlayer, seatPlayer, skipQuestions, start, submitAnswer, type LiveGame } from './live/engine';
+import { hostView } from './live/views';
+import { BASE, client, startTestServer, type Client } from './testUtil';
+
+const base = { prompt: 'Q', image: null, timeLimitSec: 20, points: 1000, speedBonus: false, explanation: '' };
+const opt = (id: string, correct = false) => ({ id, text: id.toUpperCase(), image: null, correct });
+const tf = (id = 'tf'): Question => ({ ...base, id, type: 'true_false', answer: false });
+const single = (n = 4, id = 's'): Question => ({ ...base, id, type: 'single', options: ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, n).map((k, i) => opt(k, i === 1)) });
+const multi = (): Question => ({ ...base, id: 'm', type: 'multi', scoring: 'all_or_nothing', options: [opt('a', true), opt('b'), opt('c', true)] });
+const order = (n = 4): Question => ({
+  ...base,
+  id: 'o',
+  type: 'order',
+  scoring: 'all_or_nothing',
+  items: ['i1', 'i2', 'i3', 'i4', 'i5'].slice(0, n).map((id) => ({ id, text: id, image: null })),
+});
+const num = (): Question => ({ ...base, id: 'n', type: 'number', answer: 5, unit: '', decimals: 0, tolerance: 0, maxDistance: 10, slider: null }) as unknown as Question;
+
+test('pads: which questions fit four buttons, and how presses make an answer', () => {
+  const pub = toPublicQuestion;
+  assert.deepEqual(padKeys(pub(tf())), ['true', 'false']);
+  assert.deepEqual(padPress(pub(tf()), [], 2), { picked: ['false'], answer: false }, 'button 2 (◆) = false');
+  assert.deepEqual(padPress(pub(tf()), [], 3), { picked: [] }, 'no third tile');
+  assert.deepEqual(padPress(pub(tf()), [], 0), { picked: [] }, 'the big button does nothing here');
+
+  assert.deepEqual(padPress(pub(single()), [], 3), { picked: ['c'], answer: 'c' }, 'one press answers');
+  assert.equal(buttonsPlayable(single(4)), true);
+  assert.equal(buttonsPlayable(single(5)), false, 'a fifth option has no button');
+
+  // Multi: tick, untick, send with the big button (in tile order).
+  const m = pub(multi());
+  let r = padPress(m, [], 0)!;
+  assert.equal(r.answer, undefined, 'nothing ticked: nothing to send');
+  r = padPress(m, r.picked, 3)!;
+  r = padPress(m, r.picked, 2)!;
+  r = padPress(m, r.picked, 2)!;
+  r = padPress(m, r.picked, 1)!;
+  assert.deepEqual(r, { picked: ['c', 'a'] });
+  assert.deepEqual(padPress(m, r.picked, 0), { picked: ['c', 'a'], answer: ['a', 'c'] });
+
+  // Order: press in order, the last one fills itself in; the big button starts over.
+  const o = pub(order());
+  const keys = padKeys(o)!;
+  assert.deepEqual([...keys].sort(), ['i1', 'i2', 'i3', 'i4'], 'button k = the k-th (scrambled) item on screen');
+  r = padPress(o, [], 2)!;
+  r = padPress(o, r.picked, 2)!;
+  assert.deepEqual(r.picked, [keys[1]], 'pressing an item twice does nothing');
+  assert.deepEqual(padPress(o, r.picked, 0), { picked: [] });
+  r = padPress(o, r.picked, 4)!;
+  r = padPress(o, r.picked, 1)!;
+  assert.deepEqual(r, { picked: [keys[1], keys[3], keys[0], keys[2]], answer: [keys[1], keys[3], keys[0], keys[2]] });
+  assert.equal(buttonsPlayable(order(5)), false);
+
+  assert.equal(buttonsPlayable(num()), false, 'numbers need typing');
+});
+
+test('lights: join, answer, lock in, reveal', () => {
+  const q = toPublicQuestion(multi());
+  const s = (o: Partial<SeatState>): SeatState => ({ seat: 2, joined: true, phase: 'open', paused: false, pad: seatPad('open', q), picked: [], answered: false, fraction: null, ...o });
+  const seat = SEAT_COLOURS[1];
+  assert.deepEqual(seatLights(s({ joined: false })).big, { rgb: WHITE, effect: 'pulse' }, 'not in yet: "press me"');
+  const open = seatLights(s({}));
+  assert.deepEqual(open.big, { rgb: seat, effect: 'solid' });
+  assert.deepEqual(
+    open.small.map((l) => l.rgb),
+    [BUTTON_COLOURS[0], BUTTON_COLOURS[1], BUTTON_COLOURS[2], null],
+    'three options: three buttons lit in the tiles’ colours',
+  );
+  const ticked = seatLights(s({ picked: ['b'] }));
+  assert.deepEqual(ticked.big, { rgb: WHITE, effect: 'pulse' }, 'the big button now sends');
+  assert.deepEqual(ticked.small[1], { rgb: WHITE, effect: 'solid' }, 'ticked: white');
+  const sent = seatLights(s({ picked: ['b'], answered: true }));
+  assert.deepEqual(sent.big, { rgb: seat, effect: 'flash' });
+  assert.deepEqual(
+    sent.small.map((l) => l.rgb),
+    [null, BUTTON_COLOURS[1], null, null],
+    'only the chosen button stays lit',
+  );
+  assert.equal(seatLights(s({ phase: 'reveal', picked: ['b'], answered: true, fraction: 1 })).big.rgb, '30a46c');
+  assert.equal(seatLights(s({ phase: 'reveal', picked: ['b'], answered: true, fraction: 0 })).big.rgb, 'e5484d');
+  assert.deepEqual(seatLights(s({ phase: 'leaderboard' })).small.map((l) => l.rgb), [null, null, null, null]);
+  const bet = seatPad('wager', null)!;
+  assert.deepEqual(bet.press([], 4), { picked: ['100'], answer: 100 }, 'wager: ■ = all in');
+});
+
+function game(questions: Question[]): LiveGame {
+  const doc: QuizDoc = { title: 'Pads', description: '', language: 'en', settings: { ...DEFAULT_SETTINGS, readSeconds: 0, leaderboardEvery: 10 }, questions };
+  return createGame({ pin: '123456', quizId: 1, hostId: 1, doc, now: 0 });
+}
+
+test('engine: seats are players, can’t be taken over by a phone, and need button questions', () => {
+  const g = game([tf(), num(), single(6, 's6'), single()]);
+  const blue = joinSeat(g, { seat: 1, name: 'Blue', now: 0 });
+  assert.ok(blue.ok && !blue.rejoined);
+  assert.equal(blue.player.seat, 1);
+  const again = joinSeat(g, { seat: 1, name: 'Whatever', now: 5 });
+  assert.ok(again.ok && again.rejoined && again.player === blue.player, 'the same seat comes back');
+  assert.ok(join(g, { clientId: 'phone-1234', name: 'Ana', now: 0 }).ok, 'phones can play too');
+  assert.deepEqual(join(g, { clientId: 'seat:1', name: 'Eve', now: 0 }), { ok: false, error: 'bad_request' }, 'a seat isn’t a phone’s');
+
+  assert.deepEqual(
+    hostView(g, 0).buttonless?.map((b) => [b.question, b.type]),
+    [
+      [1, 'number'],
+      [2, 'single'],
+    ],
+  );
+  assert.deepEqual(start(g, 0), { ok: false, error: 'seats_incompatible' });
+  assert.deepEqual(skipQuestions(g, [0, 1, 2, 3], 0), { ok: false, error: 'bad_request' }, 'something must be left');
+  assert.ok(skipQuestions(g, [1, 2], 0).ok);
+  assert.deepEqual(
+    g.doc.questions.map((q) => q.id),
+    ['tf', 's'],
+  );
+  assert.equal(hostView(g, 0).buttonless?.length, 0);
+  assert.ok(start(g, 0).ok);
+  assert.deepEqual(skipQuestions(g, [0], 0), { ok: false, error: 'wrong_phase' }, 'only in the lobby');
+
+  assert.ok(submitAnswer(g, blue.player.id, 0, false, 1500).ok);
+  const view = hostView(g, 1500).players.find((p) => p.seat === 1)!;
+  assert.equal(view.answered, true);
+  next(g, 2000); // reveal
+  assert.equal(hostView(g, 2000).players.find((p) => p.seat === 1)!.fraction, 1);
+  assert.equal(hostView(g, 2000).players.find((p) => p.seat === null)!.fraction, null, 'no answer, no fraction');
+
+  // A seat survives a restart (offline until the presenter is back).
+  const back = fromSnapshot(toSnapshot(g))!;
+  assert.equal(seatPlayer(back, 1)?.seat, 1);
+  assert.equal(seatPlayer(back, 1)?.connected, false);
+
+  removePlayer(g, blue.player.id, 2000, false);
+  assert.equal(seatPlayer(g, 1), undefined);
+});
+
+// ------------------------------------------------------------------ sockets
+
+type Sock = Socket<ServerToClientEvents, ClientToServerEvents>;
+let url = '';
+let close: () => void = () => {};
+let host: Client;
+const sockets: Sock[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Polls until `f` gives something truthy (host states are coalesced). */
+async function until<T>(f: () => T, ms = 2000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
+    const v = f();
+    if (v) return v;
+  }
+  throw new Error('timed out');
+}
+
+function sock(cookie?: string): Sock {
+  const s: Sock = connect(url, { path: `${BASE}/socket.io`, transports: ['websocket'], extraHeaders: cookie ? { Cookie: cookie } : undefined, forceNew: true });
+  sockets.push(s);
+  return s;
+}
+
+before(async () => {
+  let db;
+  ({ url, db, close } = await startTestServer());
+  usersRepo(db).create({ email: 'host@example.com', displayName: 'Host', passwordHash: await hashPassword('password-123'), role: 'host', status: 'active' });
+  host = client(url);
+  await host.call('POST', '/auth/login', { email: 'host@example.com', password: 'password-123' });
+});
+
+after(() => {
+  for (const s of sockets) s.close();
+  close();
+});
+
+test('sockets: the presenter answers for its seats; they go offline with it', async () => {
+  const quiz = (await host.call('POST', '/quizzes', { title: 'Pads' })).body.quiz;
+  const doc = { ...quiz.doc, settings: { ...quiz.doc.settings, readSeconds: 0, leaderboardEvery: 10 }, questions: [tf('q1'), tf('q2')] };
+  assert.equal((await host.call('PUT', `/quizzes/${quiz.id}`, { doc, revision: 0 })).status, 200);
+
+  const control = sock(host.cookie);
+  const opened = await control.timeout(2000).emitWithAck('host:open', { quizId: quiz.id });
+  assert.ok(opened.ok);
+  const present = sock(host.cookie);
+  let last: HostGameState | null = null;
+  present.on('host:state', (s) => (last = s));
+  assert.ok((await present.timeout(2000).emitWithAck('host:attach', { pin: opened.pin })).ok);
+
+  assert.deepEqual(await present.timeout(2000).emitWithAck('host:seat', { seat: 7, name: 'x', online: true }), { ok: false, error: 'bad_request' });
+  assert.ok((await present.timeout(2000).emitWithAck('host:seat', { seat: 1, name: 'Blue', online: true })).ok);
+  assert.ok((await present.timeout(2000).emitWithAck('host:seat', { seat: 2, name: 'Orange', online: true })).ok);
+  // Kicking a seat frees it (no ban): the controller can join again.
+  const orange = (await until(() => last?.players.find((p) => p.seat === 2)))!;
+  control.emit('host:kick', { playerId: orange.id });
+  await until(() => !last!.players.some((p) => p.seat === 2));
+  assert.ok((await present.timeout(2000).emitWithAck('host:seat', { seat: 2, name: 'Orange', online: true })).ok);
+
+  // A phone can't pose as a seat.
+  const phone = sock();
+  assert.deepEqual(await phone.timeout(2000).emitWithAck('player:rejoin', { pin: opened.pin, clientId: 'seat:1' }), { ok: false, error: 'not_in_game' });
+  // Nor can a phone answer for one: the seat events are for hosts.
+  assert.deepEqual(await phone.timeout(2000).emitWithAck('host:seatAnswer', { seat: 1, questionIndex: 0, answer: false }), { ok: false, error: 'unauthorized' });
+
+  assert.ok((await control.timeout(2000).emitWithAck('host:start')).ok);
+  assert.ok((await present.timeout(2000).emitWithAck('host:seatAnswer', { seat: 1, questionIndex: 0, answer: false })).ok);
+  assert.deepEqual(await present.timeout(2000).emitWithAck('host:seatAnswer', { seat: 1, questionIndex: 0, answer: true }), { ok: false, error: 'already_answered' });
+  assert.deepEqual(await present.timeout(2000).emitWithAck('host:seatAnswer', { seat: 3, questionIndex: 0, answer: true }), { ok: false, error: 'not_in_game' });
+  assert.ok((await present.timeout(2000).emitWithAck('host:seatAnswer', { seat: 2, questionIndex: 0, answer: true })).ok);
+  await until(() => last!.phase === 'reveal');
+  const seats = last!.players.filter((p) => p.seat !== null).sort((a, b) => a.seat! - b.seat!);
+  assert.deepEqual(
+    seats.map((p) => [p.name, p.fraction, p.score > 0]),
+    [
+      ['Blue', 1, true],
+      ['Orange', 0, false],
+    ],
+  );
+
+  // The presenter closes: its seats go offline, so nobody waits for them.
+  present.close();
+  await sleep(150);
+  const after = await new Promise<HostGameState>((r) => {
+    control.once('host:state', r);
+    control.emit('host:attach', { pin: opened.pin }, () => {});
+  });
+  assert.deepEqual(
+    after.players.filter((p) => p.seat !== null).map((p) => p.connected),
+    [false, false],
+  );
+});

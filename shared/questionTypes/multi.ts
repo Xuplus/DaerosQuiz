@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { choiceParts } from './choice';
+import { togglePad } from './pad';
 import { MAX_OPTIONS, baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Multi select: 2–6 options, at least one correct. Answer = the chosen option ids.
@@ -33,6 +34,8 @@ export const multi = {
   },
   mapImages: (q: MultiQuestion, f: (ref: string | null) => string | null): MultiQuestion => ({ ...q, options: q.options.map((o) => ({ ...o, image: f(o.image) })) }),
   toPublic: (q: MultiQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
+  /** Controllers: tick with the small buttons, send with the big one (up to 4 options). */
+  pad: togglePad,
   ...choiceParts<MultiQuestion, string[]>({
     keys: (q) => q.options.map((o) => o.id),
     correctKeys: (q) => q.options.filter((o) => o.correct).map((o) => o.id),

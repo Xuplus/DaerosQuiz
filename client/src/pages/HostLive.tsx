@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
+import { ButtonlessWarning } from '../controllers/SeatStrip';
 import { useT } from '../i18n';
 import { Countdown, Leaderboard, Podium, QuestionHeader } from '../live/components';
 import { AnswerBoard, headerShowsImage } from '../live/types';
@@ -149,7 +150,10 @@ export function HostLive() {
             {g.players.map((p) => (
               <li key={p.id} className={p.connected ? '' : 'offline'}>
                 <span className={`dot ${p.connected ? 'on' : ''}`} />
-                <span className="pl-name">{p.name}</span>
+                <span className="pl-name">
+                  {p.seat !== null && <span title={t('controllers')}>🎮 </span>}
+                  {p.name}
+                </span>
                 {(g.phase === 'open' || g.phase === 'wager') && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
                 {g.phase !== 'lobby' && <span className="pl-score">{p.score}</span>}
                 {!over && (
@@ -205,6 +209,7 @@ function HostStage({ g }: { g: HostGameState }) {
           <QrCode className="lobby-qr" text={joinUrl(g.pin)} label={t('qr_alt')} />
         </div>
         {g.playerCount === 0 && <p className="muted">{t('live_waiting_players')}</p>}
+        {g.players.some((p) => p.seat !== null) && <ButtonlessWarning g={g} />}
       </div>
     );
   }

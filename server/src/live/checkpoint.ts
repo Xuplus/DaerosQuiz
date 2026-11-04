@@ -62,7 +62,7 @@ export function fromSnapshot(json: string): LiveGame | null {
     awardIndex: rest.awardIndex ?? -1,
     wagerEndsAt: rest.wagerEndsAt ?? null,
     seed: rest.seed ?? randomBytes(16).toString('hex'),
-    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, seat: p.seat ?? null, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };

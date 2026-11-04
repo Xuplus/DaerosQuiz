@@ -6,7 +6,7 @@ import type { DB } from '../db';
 import { awardsRepo } from '../db/awards';
 import { saveResults } from '../db/results';
 import { checkpointsRepo, fromSnapshot } from './checkpoint';
-import { createGame, end, isOver, onDeadline, rankings, reactionsAllowed, restoreAfterRestart, type LiveGame, type LivePlayer } from './engine';
+import { createGame, end, isOver, onDeadline, rankings, reactionsAllowed, restoreAfterRestart, setConnected, type LiveGame, type LivePlayer } from './engine';
 import { hostView, publicView, selfView } from './views';
 
 export interface SocketData {
@@ -51,6 +51,8 @@ export class GameManager {
   private saves = new Map<string, NodeJS.Timeout>();
   private reactions = new Map<string, { counts: ReactionBatch; timer: NodeJS.Timeout }>();
   private lastReaction = new Map<string, number>();
+  /** Per game: the host socket answering for the controller seats (the presenter page with the master plugged in). */
+  private seatOwners = new Map<string, string>();
   private intervals: NodeJS.Timeout[] = [];
   private checkpoints: ReturnType<typeof checkpointsRepo>;
 
@@ -84,6 +86,23 @@ export class GameManager {
       n++;
     }
     return n;
+  }
+
+  /** This host socket now answers for the game's seats (its ping times count as theirs). */
+  setSeatOwner(g: LiveGame, socketId: string): void {
+    this.seatOwners.set(g.pin, socketId);
+  }
+
+  isSeatOwner(g: LiveGame, socketId: string): boolean {
+    return this.seatOwners.get(g.pin) === socketId;
+  }
+
+  /** The seats' screen went away: every seat is offline until it comes back. */
+  dropSeatOwner(g: LiveGame): void {
+    this.seatOwners.delete(g.pin);
+    this.mutate(g, (now) => {
+      for (const p of g.players.values()) if (p.seat !== null && p.connected) setConnected(g, p.id, false, now);
+    });
   }
 
   get(pin: string): LiveGame | undefined {
@@ -223,8 +242,11 @@ export class GameManager {
   private pingAll(): void {
     for (const g of this.games.values()) {
       if (isOver(g)) continue;
+      const owner = this.seatOwners.get(g.pin);
       for (const p of g.players.values()) {
-        const socket = p.socketId ? this.io.sockets.sockets.get(p.socketId) : undefined;
+        // Seats answer through the presenter page: its round trip is theirs.
+        const id = p.seat !== null ? owner : p.socketId;
+        const socket = id ? this.io.sockets.sockets.get(id) : undefined;
         if (!socket) continue;
         const t0 = Date.now();
         socket.timeout(3000).emit('srv:ping', (e: Error | null) => {
@@ -248,6 +270,7 @@ export class GameManager {
     for (const id of g.players.keys()) this.lastReaction.delete(id);
     this.games.delete(g.pin);
     this.deleteCheckpoint(g.pin);
+    this.seatOwners.delete(g.pin);
     this.io.in(playersRoom(g.pin)).socketsLeave(playersRoom(g.pin));
     this.io.in(hostsRoom(g.pin)).socketsLeave(hostsRoom(g.pin));
   }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { choiceParts } from './choice';
+import { pickOnePad } from './pad';
 import { baseFields, commonIssues, publicBase, type PlayIssue, type PublicQuestion } from './common';
 
 // True/False: fixed labels, so no options array — just which answer is right.
@@ -23,6 +24,8 @@ export const trueFalse = {
   },
   mapImages: (q: TrueFalseQuestion) => q,
   toPublic: (q: TrueFalseQuestion): PublicQuestion => publicBase(q),
+  /** Controllers: button 1 (▲) = true, button 2 (◆) = false, like the tiles. */
+  pad: pickOnePad((key) => key === 'true', () => ['true', 'false']),
   // Tally keys are 'true' / 'false'.
   ...choiceParts<TrueFalseQuestion, boolean>({
     keys: () => ['true', 'false'],

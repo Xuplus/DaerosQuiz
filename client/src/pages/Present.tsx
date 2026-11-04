@@ -1,6 +1,9 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState } from '../../../shared/protocol';
+import { ButtonlessWarning, SeatStrip } from '../controllers/SeatStrip';
+import { simKey } from '../controllers/keyboard';
+import { useControllers, type Controllers } from '../controllers/useControllers';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
 import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader } from '../live/components';
@@ -32,6 +35,7 @@ export function Present() {
   const t = useT();
   const { g, error } = useHostGame(pin);
   const sound = useSound();
+  const pads = useControllers(g, pin);
   useWakeLock();
   usePresenterSounds(g, sound.on && !sound.blocked);
 
@@ -49,6 +53,8 @@ export function Present() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !g) return;
+      // With controllers on, the letter and number keys are theirs (useControllers).
+      if (pads.on && simKey(e.code)) return;
       const k = e.key.toLowerCase();
       if (k === ' ' || k === 'arrowright' || k === 'enter') {
         e.preventDefault();
@@ -61,7 +67,7 @@ export function Present() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [g, sound.on]);
+  }, [g, sound.on, pads.on]);
 
   if (error) {
     return (
@@ -93,6 +99,14 @@ export function Present() {
         )}
         <span className="present-tools">
           <span>👥 {g.playerCount}</span>
+          {pads.on && g.phase !== 'lobby' && !over && (
+            <button className="ghost" onClick={blurAfter(() => socket.emit('host:pause', { paused: !g.paused }))} title={g.paused ? t('live_resume') : t('live_pause')} aria-label={g.paused ? t('live_resume') : t('live_pause')}>
+              {g.paused ? '▶' : '⏸'}
+            </button>
+          )}
+          <button className="ghost" onClick={blurAfter(() => pads.setOn(!pads.on))} title={t('controllers_hint')} aria-label={t('controllers')} aria-pressed={pads.on}>
+            🎮
+          </button>
           <button className="ghost" onClick={blurAfter(() => setSoundOn(!sound.on))} title={t('sound')} aria-label={t('sound')} aria-pressed={sound.on}>
             {sound.on ? '🔊' : '🔇'}
           </button>
@@ -104,12 +118,14 @@ export function Present() {
 
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
       <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}`}>
-        <Stage g={g} />
+        <Stage g={g} pads={pads} />
       </main>
+
+      {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
       <footer className="present-foot">
         {sound.on && sound.blocked ? <span className="present-sound-hint">🔈 {t('present_click_sound')}</span> : <span />}
-        <span className="hint">{t('present_keys')}</span>
+        <span className="hint">{t(pads.on ? 'present_keys_seats' : 'present_keys')}</span>
       </footer>
 
       <ReactionLayer max={60} />
@@ -124,7 +140,7 @@ export function Present() {
   );
 }
 
-function Stage({ g }: { g: HostGameState }) {
+function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
   const t = useT();
   const q = g.question;
 
@@ -145,10 +161,14 @@ function Stage({ g }: { g: HostGameState }) {
             <figcaption className="hint">{t('live_scan_to_join')}</figcaption>
           </figure>
         </div>
+        {(pads.on || g.players.some((p) => p.seat !== null)) && <ButtonlessWarning g={g} />}
         {players.length ? (
           <ul className="name-chips">
             {players.map((p) => (
-              <li key={p.id}>{p.name}</li>
+              <li key={p.id}>
+                {p.seat !== null && '🎮 '}
+                {p.name}
+              </li>
             ))}
           </ul>
         ) : (

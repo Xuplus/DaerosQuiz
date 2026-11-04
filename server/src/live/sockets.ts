@@ -1,5 +1,5 @@
 import type { Socket } from 'socket.io';
-import { isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
+import { cleanName, isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
 import { adminOnlyFeatures, restrictedIn } from '../../../shared/features';
 import { playIssues } from '../../../shared/questionTypes';
 import type { DB } from '../db';
@@ -8,7 +8,8 @@ import type { SettingsRepo } from '../db/settings';
 import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
-import { MAX_PLAYERS, findByClientId, join, next, removePlayer, renamePlayer, setConnected, setPaused, start, submitAnswer, submitBet, type LiveGame } from './engine';
+import { isSeat } from '../../../shared/controllers';
+import { MAX_PLAYERS, findByClientId, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -144,7 +145,8 @@ export function registerLiveSockets(
           ps.data.pin = ps.data.playerId = undefined;
         }
         auditIfAdmin(socket, g, 'game.kick', { player: p.name });
-        manager.mutate(g, (now) => removePlayer(g, p.id, now, true));
+        // A seat isn't banned: its controller can join again with the big button.
+        manager.mutate(g, (now) => removePlayer(g, p.id, now, p.seat === null));
       }),
     );
     socket.on('host:rename', (req, cb) =>
@@ -168,6 +170,45 @@ export function registerLiveSockets(
           g.reactionsOn = !!req?.on;
         }),
       ),
+    );
+
+    // ------------------------------------------------- controller seats
+
+    socket.on('host:seat', (req, cb) =>
+      withHostGame((g) => {
+        if (!isSeat(req?.seat) || typeof req.name !== 'string' || typeof req.online !== 'boolean') return cb?.({ ok: false, error: 'bad_request' });
+        const { seat, online } = req;
+        manager.setSeatOwner(g, socket.id);
+        if (!online) {
+          const p = seatPlayer(g, seat);
+          if (p) manager.mutate(g, (now) => setConnected(g, p.id, false, now));
+          return cb?.(p ? { ok: true } : { ok: false, error: 'not_in_game' });
+        }
+        const r = manager.mutate(g, (now) => joinSeat(g, { seat, name: cleanName(req.name) || `#${seat}`, now }));
+        cb?.(r.ok ? { ok: true } : r);
+      }, cb),
+    );
+    socket.on('host:seatAnswer', (req, cb) =>
+      withHostGame((g) => {
+        const p = isSeat(req?.seat) ? seatPlayer(g, req.seat) : undefined;
+        if (!p) return cb?.({ ok: false, error: 'not_in_game' });
+        if (typeof req.questionIndex !== 'number') return cb?.({ ok: false, error: 'bad_request' });
+        cb?.(manager.mutate(g, (now) => submitAnswer(g, p.id, req.questionIndex, req.answer, now)));
+      }, cb),
+    );
+    socket.on('host:seatBet', (req, cb) =>
+      withHostGame((g) => {
+        const p = isSeat(req?.seat) ? seatPlayer(g, req.seat) : undefined;
+        if (!p) return cb?.({ ok: false, error: 'not_in_game' });
+        if (typeof req.questionIndex !== 'number') return cb?.({ ok: false, error: 'bad_request' });
+        cb?.(manager.mutate(g, (now) => submitBet(g, p.id, req.questionIndex, req.share, now)));
+      }, cb),
+    );
+    socket.on('host:skip', (req, cb) =>
+      withHostGame((g) => {
+        if (!Array.isArray(req?.questions)) return cb?.({ ok: false, error: 'bad_request' });
+        cb?.(manager.mutate(g, (now) => skipQuestions(g, req.questions, now)));
+      }, cb),
     );
 
     socket.on('host:end', () =>
@@ -206,7 +247,8 @@ export function registerLiveSockets(
       if (!g) return cb({ ok: false, error: 'game_not_found' });
       if (g.banned.has(clientId)) return cb({ ok: false, error: 'kicked' });
       const p = findByClientId(g, clientId);
-      if (!p) return cb({ ok: false, error: 'not_in_game' });
+      // A seat is answered for by the presenter page; a phone can't take it over.
+      if (!p || p.seat !== null) return cb({ ok: false, error: 'not_in_game' });
       manager.mutate(g, (now) => {
         setConnected(g, p.id, true, now);
         g.lastActivity = now;
@@ -252,6 +294,8 @@ export function registerLiveSockets(
     });
 
     socket.on('disconnect', () => {
+      const hosted = socket.data.hostPin ? manager.get(socket.data.hostPin) : undefined;
+      if (hosted && manager.isSeatOwner(hosted, socket.id)) manager.dropSeatOwner(hosted);
       const g = playerGame();
       const p = g?.players.get(socket.data.playerId!);
       // Only if this socket is still the player's current one (not an older tab).

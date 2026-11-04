@@ -5,7 +5,7 @@ import type { ShownAward } from '../../../shared/awards';
 import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -99,11 +99,17 @@ export function hostView(g: LiveGame, now: number): HostGameState {
       connected: p.connected,
       // While players bet: whether this one has chosen (never how much).
       answered: g.phase === 'wager' ? p.bets.has(g.questionIndex) : p.answers.has(g.questionIndex),
+      seat: p.seat,
+      fraction: g.phase === 'reveal' && p.lastResult?.questionIndex === g.questionIndex && p.lastResult.answered ? p.lastResult.fraction : null,
     })),
     liveSummary: q && g.phase === 'open' ? summarizeAnswers(q, answerEntries(g)) : null,
     solution: q ? solutionOf(q) : null,
     maxPlayers: g.maxPlayers,
     reactionsOn: g.reactionsOn,
+    buttonless:
+      g.phase === 'lobby'
+        ? buttonlessQuestions(g).map((i) => ({ question: i, type: g.doc.questions[i].type, prompt: g.doc.questions[i].prompt }))
+        : null,
   };
 }
 

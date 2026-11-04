@@ -6,7 +6,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 export interface HelloRequest {
   protocol: number;
@@ -168,6 +168,10 @@ export interface HostPlayer {
   score: number;
   connected: boolean;
   answered: boolean;
+  /** A physical controller's seat (1–6), played through the presenter page; null for phones. */
+  seat: number | null;
+  /** At the reveal: how right this player's answer was (null = no answer). */
+  fraction: number | null;
 }
 
 /** The host's control view: public state plus players, live tallies and answers. */
@@ -182,6 +186,8 @@ export interface HostGameState extends PublicGameState {
   maxPlayers: number;
   /** Host switch for emoji reactions (on by default). */
   reactionsOn: boolean;
+  /** In the lobby: questions controller seats can't answer (they must be skipped before a game with seats starts). */
+  buttonless: { question: number; type: string; prompt: string }[] | null;
 }
 
 /** The only emojis players can send. Index = what goes over the wire. */
@@ -210,7 +216,8 @@ export type LiveErrorCode =
   | 'too_late'
   | 'already_answered'
   | 'paused'
-  | 'wrong_phase';
+  | 'wrong_phase'
+  | 'seats_incompatible';
 
 export type Ack<T extends object = object> =
   | ({ ok: true } & T)
@@ -245,6 +252,14 @@ export interface ClientToServerEvents {
   'host:rename': (req: { playerId: string; name: string }, cb: (res: Ack) => void) => void;
   'host:reactions': (req: { on: boolean }) => void;
   'host:end': () => void;
+
+  // Physical controllers (hardware/CONTROLLERS.md): the presenter page answers for each seat.
+  /** A seat's controller came online (joins the game as a player named `name`, or reconnects) or went offline. */
+  'host:seat': (req: { seat: number; name: string; online: boolean }, cb: (res: Ack) => void) => void;
+  'host:seatAnswer': (req: { seat: number; questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
+  'host:seatBet': (req: { seat: number; questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
+  /** Lobby only: leave these questions out of this game (e.g. the ones seats can't answer). */
+  'host:skip': (req: { questions: number[] }, cb: (res: Ack) => void) => void;
 }
 
 export interface ServerToClientEvents {

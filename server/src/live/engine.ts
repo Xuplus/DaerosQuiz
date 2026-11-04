@@ -16,7 +16,8 @@ import {
 } from '../../../shared/protocol';
 import { isNameAllowed } from '../../../shared/names';
 import { CATCH_START_MS, TICK_MS } from '../../../shared/catchGame';
-import { acceptAnswer, grade, isUntimed, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
+import { seatClientId } from '../../../shared/controllers';
+import { acceptAnswer, buttonsPlayable, grade, isUntimed, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
@@ -76,6 +77,8 @@ export interface LivePlayer {
   ranks: (number | null)[];
   /** Questions that closed while connected but unanswered. */
   idle: number;
+  /** A physical controller's seat (1–6), answered for by the presenter page; null for phones. */
+  seat: number | null;
 }
 
 export interface LiveGame {
@@ -219,6 +222,7 @@ export function join(
 ): Result<{ player: LivePlayer; rejoined: boolean }> {
   if (g.banned.has(o.clientId)) return err('kicked');
   const existing = findByClientId(g, o.clientId);
+  if (existing?.seat) return err('bad_request'); // a seat is the presenter's, not a phone's
   if (existing) {
     existing.connected = true;
     return { ok: true, player: existing, rejoined: true };
@@ -227,10 +231,17 @@ export function join(
   if (g.locked) return err('game_locked');
   if (g.players.size >= g.maxPlayers) return err('game_full');
   if (!isNameAllowed(o.name)) return err('name_not_allowed');
-  const player: LivePlayer = {
+  const player = newPlayer(g, o.clientId, o.name, o.now);
+  g.players.set(player.id, player);
+  g.lastActivity = o.now;
+  return { ok: true, player, rejoined: false };
+}
+
+function newPlayer(g: LiveGame, clientId: string, name: string, now: number, seat: number | null = null): LivePlayer {
+  return {
     id: randomBytes(8).toString('hex'),
-    clientId: o.clientId,
-    name: uniqueName(g, o.name),
+    clientId,
+    name: uniqueName(g, name),
     score: 0,
     streak: 0,
     correctCount: 0,
@@ -238,17 +249,55 @@ export function join(
     connected: true,
     socketId: null,
     rtts: [],
-    joinedAt: o.now,
+    joinedAt: now,
     answers: new Map(),
     bets: new Map(),
     lastResult: null,
     comeback: false,
     ranks: [],
     idle: 0,
+    seat,
   };
+}
+
+/** The player playing on a controller seat. */
+export function seatPlayer(g: LiveGame, seat: number): LivePlayer | undefined {
+  return findByClientId(g, seatClientId(seat));
+}
+
+/**
+ * A controller seat joins (its big button, on the presenter page) or comes back
+ * online. The host is trusted: no name blocklist, but the lobby lock and the
+ * player cap still apply to new seats.
+ */
+export function joinSeat(g: LiveGame, o: { seat: number; name: string; now: number }): Result<{ player: LivePlayer; rejoined: boolean }> {
+  const existing = seatPlayer(g, o.seat);
+  if (existing) {
+    existing.connected = true;
+    return { ok: true, player: existing, rejoined: true };
+  }
+  if (isOver(g) || g.locked) return err('game_locked');
+  if (g.players.size >= g.maxPlayers) return err('game_full');
+  const player = newPlayer(g, seatClientId(o.seat), o.name, o.now, o.seat);
   g.players.set(player.id, player);
   g.lastActivity = o.now;
   return { ok: true, player, rejoined: false };
+}
+
+/** Questions a controller seat can't answer (too many options, or a type without buttons). */
+export const buttonlessQuestions = (g: LiveGame) => g.doc.questions.flatMap((q, i) => (buttonsPlayable(q) ? [] : [i]));
+const hasSeats = (g: LiveGame) => [...g.players.values()].some((p) => p.seat !== null);
+
+/** Lobby only: leave questions out of this game (the quiz itself is untouched). At least one must remain. */
+export function skipQuestions(g: LiveGame, indexes: number[], now: number): Result {
+  if (g.phase !== 'lobby') return err('wrong_phase');
+  const drop = new Set(indexes);
+  if (![...drop].every((i) => Number.isInteger(i) && i >= 0 && i < g.doc.questions.length)) return err('bad_request');
+  const questions = g.doc.questions.filter((_, i) => !drop.has(i));
+  if (!questions.length) return err('bad_request');
+  g.doc = { ...g.doc, questions };
+  g.lastActivity = now;
+  return { ok: true };
 }
 
 /** Host renames a player (no blocklist: the host decides). Keeps names unique. */
@@ -287,6 +336,8 @@ export function setConnected(g: LiveGame, playerId: string, connected: boolean, 
 export function start(g: LiveGame, now: number): Result {
   if (g.phase !== 'lobby') return err('wrong_phase');
   if (g.players.size === 0) return err('no_players');
+  // Seats can only press buttons: the host skips what they can't answer first.
+  if (hasSeats(g) && buttonlessQuestions(g).length) return err('seats_incompatible');
   g.startedAt = now;
   if (g.doc.settings.lockLobbyOnStart) g.locked = true;
   enterQuestion(g, 0, now);

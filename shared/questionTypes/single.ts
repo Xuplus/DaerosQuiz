@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { choiceParts } from './choice';
+import { pickOnePad } from './pad';
 import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Single select: 2–6 options, exactly one correct. Answer = the chosen option id.
@@ -25,6 +26,8 @@ export const single = {
   },
   mapImages: (q: SingleQuestion, f: (ref: string | null) => string | null): SingleQuestion => ({ ...q, options: q.options.map((o) => ({ ...o, image: f(o.image) })) }),
   toPublic: (q: SingleQuestion): PublicQuestion => ({ ...publicBase(q), options: publicOptions(q.options) }),
+  /** Controllers: one press answers (up to 4 options). */
+  pad: pickOnePad((key) => key),
   ...choiceParts<SingleQuestion, string>({
     keys: (q) => q.options.map((o) => o.id),
     correctKeys: (q) => q.options.filter((o) => o.correct).map((o) => o.id),
