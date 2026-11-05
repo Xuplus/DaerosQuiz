@@ -17,7 +17,21 @@ import {
 import { isNameAllowed } from '../../../shared/names';
 import { CATCH_START_MS, TICK_MS } from '../../../shared/catchGame';
 import { seatClientId } from '../../../shared/controllers';
-import { acceptAnswer, buttonsPlayable, grade, isUntimed, isWager, solutionOf, summarizeAnswers, type Answer, type Question } from '../../../shared/questionTypes';
+import {
+  acceptAnswer,
+  buttonsPlayable,
+  closeAnswers,
+  cutoffOf,
+  grade,
+  isUntimed,
+  isWager,
+  penaltyOf,
+  solutionOf,
+  summarizeAnswers,
+  turnsOf,
+  type Answer,
+  type Question,
+} from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
 import { PLAYER_CAP } from '../../../shared/schemas/settings';
 import { WAGER_SHARES, scoreAnswer, wagerStake } from '../../../shared/scoring';
@@ -51,6 +65,19 @@ export interface LiveBet {
   amount: number;
   /** Filled in at reveal: +amount if won, minus what was lost otherwise. */
   delta: number | null;
+}
+
+/** A turn on a buzzer question (Buzz in): who has it, and the main clock it stopped. */
+export interface LiveBuzz {
+  playerId: string;
+  /** When they buzzed (server clock). */
+  at: number;
+  /** Their response time: since the question opened, as for any answer. */
+  ms: number;
+  /** When the turn runs out; null when the host judges it. */
+  endsAt: number | null;
+  /** Time that was left on the question (ms), for when the clock resumes. */
+  left: number;
 }
 
 export interface LivePlayer {
@@ -118,6 +145,8 @@ export interface LiveGame {
   /** When GameManager should call onDeadline (null = waiting for the host). */
   deadline: number | null;
   reveal: RevealInfo | null;
+  /** Buzz in: the turn being played (the question's clock is stopped: `closesAt` is null). */
+  buzz: LiveBuzz | null;
   /** Ranks just before the last question was scored (leaderboard movement). */
   prevRanks: Map<string, number>;
   players: Map<string, LivePlayer>;
@@ -170,6 +199,7 @@ export function createGame(o: {
     closesAt: null,
     deadline: null,
     reveal: null,
+    buzz: null,
     prevRanks: new Map(),
     players: new Map(),
     banned: new Set(),
@@ -316,6 +346,7 @@ export function renamePlayer(g: LiveGame, playerId: string, wanted: string, now:
 export function removePlayer(g: LiveGame, playerId: string, now: number, ban: boolean): void {
   const p = g.players.get(playerId);
   if (!p) return;
+  dropTurn(g, playerId, now);
   g.players.delete(playerId);
   if (ban) g.banned.add(p.clientId);
   maybeCloseEarly(g, now);
@@ -327,6 +358,7 @@ export function setConnected(g: LiveGame, playerId: string, connected: boolean, 
   p.connected = connected;
   if (!connected) {
     p.socketId = null;
+    dropTurn(g, playerId, now);
     maybeCloseEarly(g, now);
   }
 }
@@ -347,6 +379,7 @@ export function start(g: LiveGame, now: number): Result {
 function enterQuestion(g: LiveGame, index: number, now: number): void {
   g.questionIndex = index;
   g.reveal = null;
+  g.buzz = null;
   markComeback(g);
   g.openedAt = null;
   g.closesAt = null;
@@ -391,7 +424,10 @@ function openQuestion(g: LiveGame, now: number): void {
   g.introEndsAt = null;
   g.openedAt = now;
   g.closesAt = now + q.timeLimitSec * 1000;
-  g.deadline = g.closesAt + ANSWER_GRACE_MS;
+  g.buzz = null;
+  // Cash out: the question ends at its (secret) crash; the countdown still shows the time limit.
+  const cutoff = cutoffOf(q, questionSeed(g));
+  g.deadline = (cutoff === null ? g.closesAt : Math.min(g.closesAt, now + cutoff)) + ANSWER_GRACE_MS;
 }
 
 /** Score everyone for the current question and show the answer. */
@@ -399,19 +435,39 @@ function closeQuestion(g: LiveGame, now: number): void {
   const q = currentQuestion(g)!;
   const i = g.questionIndex;
   const s = g.doc.settings;
+  const seed = questionSeed(g);
+  const turns = turnsOf(q) !== null;
+  const penalty = penaltyOf(q);
   let answered = 0;
+  g.buzz = null;
   // Before the first question everyone is tied, so there's no movement to show.
   g.prevRanks = i === 0 ? new Map() : new Map(rankings(g).map((p, r) => [p.id, r + 1]));
+
+  // Types that score from everyone's answers (Odd one out) or write a secret in (Cash out).
+  const withAnswers = [...g.players.values()].filter((p) => p.answers.has(i));
+  const closed = closeAnswers(
+    q,
+    withAnswers.map((p) => p.answers.get(i)!.answer),
+    seed,
+  );
+  if (closed)
+    withAnswers.forEach((p, k) => {
+      const a = p.answers.get(i)!;
+      a.answer = closed[k].answer;
+      a.fraction = closed[k].fraction;
+    });
 
   for (const p of g.players.values()) {
     const a = p.answers.get(i);
     if (a) answered++;
     const fraction = a?.fraction ?? 0;
-    // Warm-up (0-point) questions don't touch streaks.
-    if (q.points > 0) p.streak = fraction === 1 ? p.streak + 1 : 0;
+    // Warm-up (0-point) questions don't touch streaks; nor does not buzzing in (only one player can be right).
+    if (q.points > 0 && (a || !turns)) p.streak = fraction === 1 ? p.streak + 1 : 0;
     let points = a
       ? scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && !isUntimed(q.type), speedWeight: s.speedWeight, fraction, responseMs: a.responseMs })
       : 0;
+    // A wrong answer can cost points (Buzz in), never below 0. (Not -lost: no -0.)
+    if (a && fraction === 0 && penalty > 0) points = 0 - Math.min(p.score, Math.round(q.points * penalty));
     // Streak bonus: +10% of the question's points per consecutive correct answer after the first, max +50%.
     if (points > 0 && s.streakBonus && p.streak > 1) points += Math.round(q.points * Math.min(0.5, 0.1 * (p.streak - 1)));
     const comebackBonus = points > 0 && p.comeback ? Math.round(q.points * COMEBACK_SHARE * fraction) : 0;
@@ -429,7 +485,7 @@ function closeQuestion(g: LiveGame, now: number): void {
       p.correctCount++;
       p.correctMs += a.responseMs;
     }
-    if (!a && p.connected) p.idle++;
+    if (!a && p.connected && !turns) p.idle++;
     const wager = bet && bet.amount > 0 ? { amount: bet.amount, delta: bet.delta! } : null;
     p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus, wager };
   }
@@ -439,7 +495,7 @@ function closeQuestion(g: LiveGame, now: number): void {
     p.ranks[i] = r + 1;
   });
 
-  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g)), answered, explanation: q.explanation };
+  g.reveal = { solution: solutionOf(q), summary: summarizeAnswers(q, answerEntries(g), { seed }), answered, explanation: q.explanation };
   g.phase = 'reveal';
   g.deadline = s.autoAdvance ? now + AUTO_ADVANCE_MS : null;
 }
@@ -515,6 +571,15 @@ export function next(g: LiveGame, now: number): Result {
 /** Timer fired. Ignored if stale (paused, or the deadline moved). */
 export function onDeadline(g: LiveGame, now: number): boolean {
   if (g.paused || g.deadline === null || now < g.deadline) return false;
+  // A turn ran out (Buzz in): that's a wrong answer, and the question goes on.
+  if (g.phase === 'open' && g.buzz) {
+    const b = g.buzz;
+    const p = g.players.get(b.playerId);
+    const turns = turnsOf(currentQuestion(g)!);
+    if (p && turns) endTurn(g, p, turns.verdict(b.ms, false), now);
+    else dropTurn(g, b.playerId, now);
+    return true;
+  }
   if (g.phase === 'wager' || g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal' || g.phase === 'leaderboard' || g.phase === 'awards') {
     next(g, now);
     return true;
@@ -538,6 +603,10 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
   if (g.introEndsAt !== null) g.introEndsAt += delta;
   if (g.openedAt !== null) g.openedAt += delta;
   if (g.closesAt !== null) g.closesAt += delta;
+  if (g.buzz) {
+    g.buzz.at += delta;
+    if (g.buzz.endsAt !== null) g.buzz.endsAt += delta;
+  }
   if (g.remainingMs !== null) g.deadline = now + g.remainingMs;
   g.paused = false;
   g.restored = false;
@@ -552,6 +621,8 @@ export function setPaused(g: LiveGame, paused: boolean, now: number): void {
  */
 export function restoreAfterRestart(g: LiveGame, savedAt: number): void {
   if (g.phase === 'lobby' || isOver(g)) return;
+  // Everyone is offline now: a turn being played (Buzz in) is lost, its question goes on.
+  if (g.buzz) resumeClock(g, savedAt);
   if (g.paused) {
     g.restored = true;
     return;
@@ -587,18 +658,109 @@ export function submitAnswer(g: LiveGame, playerId: string, questionIndex: numbe
   if (questionIndex !== g.questionIndex) return err('too_late');
   if (g.phase !== 'open') return err(g.phase === 'intro' ? 'wrong_phase' : 'too_late');
   if (p.answers.has(questionIndex)) return err('already_answered');
-  if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
   const q = currentQuestion(g)!;
-  // A mini game is replayed from the seed, only as far as it can have got by now.
+  if (turnsOf(q)) return turnAnswer(g, p, q, answer, now);
+  if (now > g.closesAt! + ANSWER_GRACE_MS) return err('too_late');
   const sinceOpen = now - g.openedAt!;
-  const accepted = acceptAnswer(q, answer, { seed: questionSeed(g), maxTicks: Math.floor((sinceOpen - CATCH_START_MS) / TICK_MS) + TICK_SLACK });
+  const responseMs = Math.min(q.timeLimitSec * 1000, Math.max(0, sinceOpen - latencyCompMs(p)));
+  // Cash out: nothing after the crash.
+  const cutoff = cutoffOf(q, questionSeed(g));
+  if (cutoff !== null && responseMs >= cutoff) return err('too_late');
+  // A mini game is replayed from the seed, only as far as it can have got by now.
+  const accepted = acceptAnswer(q, answer, {
+    seed: questionSeed(g),
+    maxTicks: Math.floor((sinceOpen - CATCH_START_MS) / TICK_MS) + TICK_SLACK,
+    elapsedMs: responseMs,
+  });
   if (!accepted) return err('bad_request');
-  const limitMs = q.timeLimitSec * 1000;
-  const responseMs = Math.min(limitMs, Math.max(0, now - g.openedAt! - latencyCompMs(p)));
   p.answers.set(questionIndex, { answer: accepted.answer, fraction: grade(q, accepted.answer), responseMs, points: 0 });
   g.lastActivity = now;
   maybeCloseEarly(g, now);
   return { ok: true };
+}
+
+// -------------------------------------------------------------------- turns
+// Buzz in: the first to buzz gets a turn and the question's clock stops; a
+// right answer ends the question, a wrong one (or the turn running out) gives
+// the others another go.
+
+/** A player buzzes on the current buzzer question. */
+export function buzzIn(g: LiveGame, playerId: string, questionIndex: number, now: number): Result {
+  const p = g.players.get(playerId);
+  if (!p) return err('not_in_game');
+  if (g.paused) return err('paused');
+  if (questionIndex !== g.questionIndex) return err('too_late');
+  if (g.phase !== 'open') return err(g.phase === 'intro' ? 'wrong_phase' : 'too_late');
+  const q = currentQuestion(g)!;
+  const turns = turnsOf(q);
+  if (!turns) return err('wrong_phase');
+  if (p.answers.has(questionIndex)) return err('already_answered');
+  // Someone else was first.
+  if (g.buzz || g.closesAt === null || now > g.closesAt + ANSWER_GRACE_MS) return err('too_late');
+  const ms = Math.min(q.timeLimitSec * 1000, Math.max(0, now - g.openedAt! - latencyCompMs(p)));
+  const endsAt = turns.turnMs === null ? null : now + turns.turnMs;
+  g.buzz = { playerId, at: now, ms, endsAt, left: Math.max(0, g.closesAt - now) };
+  g.closesAt = null;
+  g.deadline = endsAt === null ? null : endsAt + ANSWER_GRACE_MS;
+  g.lastActivity = now;
+  return { ok: true };
+}
+
+/** The answer of the player whose turn it is (options; a judged turn's comes from the host). */
+function turnAnswer(g: LiveGame, p: LivePlayer, q: Question, answer: unknown, now: number): Result {
+  const b = g.buzz;
+  if (!b || b.playerId !== p.id || b.endsAt === null) return err('wrong_phase');
+  if (now > b.endsAt + ANSWER_GRACE_MS) return err('too_late');
+  // The response time is when they buzzed.
+  const accepted = acceptAnswer(q, answer, { seed: questionSeed(g), maxTicks: 0, elapsedMs: b.ms });
+  if (!accepted) return err('bad_request');
+  endTurn(g, p, accepted.answer, now);
+  return { ok: true };
+}
+
+/** The host marks the turn's spoken answer right or wrong (judged buzzer questions). */
+export function judge(g: LiveGame, questionIndex: number, right: boolean, now: number): Result {
+  if (g.paused) return err('paused');
+  if (g.phase !== 'open' || questionIndex !== g.questionIndex) return err('wrong_phase');
+  const b = g.buzz;
+  const turns = turnsOf(currentQuestion(g)!);
+  if (!b || !turns || turns.turnMs !== null) return err('wrong_phase');
+  const p = g.players.get(b.playerId);
+  if (!p) {
+    dropTurn(g, b.playerId, now);
+    return err('not_in_game');
+  }
+  endTurn(g, p, turns.verdict(b.ms, right), now);
+  return { ok: true };
+}
+
+/** The turn's answer is in: a right one ends the question, otherwise its clock goes on. */
+function endTurn(g: LiveGame, p: LivePlayer, answer: Answer, now: number): void {
+  const q = currentQuestion(g)!;
+  const fraction = grade(q, answer);
+  p.answers.set(g.questionIndex, { answer, fraction, responseMs: g.buzz!.ms, points: 0 });
+  g.lastActivity = now;
+  if (fraction === 1) return closeQuestion(g, now);
+  resumeClock(g, now);
+  maybeCloseEarly(g, now);
+}
+
+/** The player with the turn left: nobody answered, the question goes on (they may buzz again). */
+function dropTurn(g: LiveGame, playerId: string, now: number): void {
+  if (g.phase === 'open' && g.buzz?.playerId === playerId) resumeClock(g, now);
+}
+
+/** End the turn and restart the question's clock where it stopped (paused: as of the pause). */
+function resumeClock(g: LiveGame, now: number): void {
+  const b = g.buzz;
+  if (!b) return;
+  const t = g.paused ? (g.pausedAt ?? now) : now;
+  g.buzz = null;
+  // The turn didn't count as question time (later buzzers' response times).
+  g.openedAt! += Math.max(0, t - b.at);
+  g.closesAt = t + b.left;
+  if (g.paused) g.remainingMs = b.left + ANSWER_GRACE_MS;
+  else g.deadline = g.closesAt + ANSWER_GRACE_MS;
 }
 
 /** Place a bet on the current wager question. The stake is fixed now; first bet is final. */

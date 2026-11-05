@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import type { PublicBuzz } from './buzz';
 import type { PublicCatch } from './catch';
+import type { PublicClock } from './clock';
+import type { PublicEcho } from './echo';
 
 // Building blocks shared by every question type. See ./index.ts for the registry.
 
@@ -151,6 +154,12 @@ export interface PublicQuestion {
   pin?: { aspect: number };
   /** Coin catch: the game's settings (it's played from `PublicGameState.playSeed`). */
   catch?: PublicCatch;
+  /** Stop the clock: the target and how long the clock stays visible. */
+  clock?: PublicClock;
+  /** Echo: the game's settings (the sequence comes from `PublicGameState.playSeed`). */
+  echo?: PublicEcho;
+  /** Buzz in: how a turn is answered (options are absent when the host judges). */
+  buzz?: PublicBuzz;
   /**
    * Picture reveal: how the image clears up. Players get `image: null` until the
    * reveal (the clear picture would give the answer away); the big screen shows it.
@@ -181,7 +190,11 @@ export interface PlayIssue {
     | 'need_image'
     | 'need_target'
     | 'bad_game_time'
-    | 'bad_goal';
+    | 'bad_goal'
+    | 'bad_shown'
+    | 'bad_clock_time'
+    | 'bad_echo_time'
+    | 'need_answer_text';
   option?: number;
 }
 
@@ -199,17 +212,22 @@ export interface AnswerLabels {
   falseLabel: string;
 }
 
-/** Deterministic shuffle: the same seed always gives the same order. */
-export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
+/** A random number generator in [0, 1) that always gives the same numbers for the same seed. */
+export function seededRandom(seed: string): () => number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  const rand = () => {
+  return () => {
     // mulberry32
     h = (h + 0x6d2b79f5) | 0;
     let t = Math.imul(h ^ (h >>> 15), 1 | h);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Deterministic shuffle: the same seed always gives the same order. */
+export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
+  const rand = seededRandom(seed);
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));

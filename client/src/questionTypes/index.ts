@@ -1,4 +1,5 @@
 import { CATCH_TIME } from '../../../shared/catchGame';
+import { ECHO_TIME } from '../../../shared/echoGame';
 import { MAX_ITEMS, MAX_PAIRS, MIN_ITEMS, MIN_PAIRS, type MatchPair, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
 
 // Client half of the question-type registry: how to create a fresh question
@@ -74,6 +75,15 @@ export function convertQuestion(
     const timeLimitSec = base.timeLimitSec >= CATCH_TIME.min && base.timeLimitSec <= CATCH_TIME.max ? base.timeLimitSec : 30;
     return { ...base, timeLimitSec, type: 'catch', coins: 30, mines: 12, speed: 'normal', goal: 20 };
   }
+  if (to === 'clock') {
+    // Room to press after the target (10 s ± 3 s).
+    return { ...base, timeLimitSec: Math.max(base.timeLimitSec, 20), type: 'clock', targetSec: 10, shownSec: 3, marginSec: 3 };
+  }
+  if (to === 'cashout') return { ...base, type: 'cashout' };
+  if (to === 'echo') {
+    const timeLimitSec = base.timeLimitSec >= ECHO_TIME.min && base.timeLimitSec <= ECHO_TIME.max ? base.timeLimitSec : 60;
+    return { ...base, timeLimitSec, type: 'echo', goal: 6, speed: 'normal' };
+  }
   const scoring = 'scoring' in q ? q.scoring : to === 'order' || to === 'match' ? 'partial' : 'all_or_nothing';
   if (to === 'match') {
     // The list becomes the left column.
@@ -109,6 +119,12 @@ export function convertQuestion(
       }),
     };
   }
+  if (to === 'odd') return { ...base, type: 'odd', options };
+  if (to === 'buzz') {
+    // Judged by the host: the first right option is what they listen for.
+    const answer = options.find((o) => o.correct)?.text ?? '';
+    return { ...base, type: 'buzz', options, judged: false, answer, answerSec: 5, penalty: 0 };
+  }
   return { ...base, type: 'multi', options, scoring };
 }
 
@@ -122,6 +138,6 @@ export function cloneQuestion(q: Question): Question {
   return copy;
 }
 
-export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣' };
+export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣', clock: '⏱', cashout: '💰', odd: '🦄', echo: '🔁', buzz: '🔔' };
 /** Tile colour/shape per option position (colour also carries meaning for colour-blind players via the shape). */
 export const OPTION_SHAPES = ['▲', '◆', '●', '■', '★', '⬢'];

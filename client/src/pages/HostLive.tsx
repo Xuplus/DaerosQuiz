@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { ButtonlessWarning } from '../controllers/SeatStrip';
 import { useT } from '../i18n';
-import { Countdown, Leaderboard, Podium, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
@@ -118,7 +119,7 @@ export function HostLive() {
 
       <div className="host-grid">
         <section className="card host-main">
-          <HostStage g={g} />
+          <HostStage g={g} ack={ack} />
           {actionError && <p className="field-error">{t(`live_err_${actionError}`)}</p>}
           {g.phase === 'ended' ? (
             <div className="row-actions">
@@ -190,7 +191,7 @@ export function HostLive() {
   );
 }
 
-function HostStage({ g }: { g: HostGameState }) {
+function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error?: LiveErrorCode }) => void }) {
   const t = useT();
   const q = g.question;
   // Hidden by default, in case this screen is the one on the projector.
@@ -229,10 +230,10 @@ function HostStage({ g }: { g: HostGameState }) {
     return (
       <div>
         {/* Covered like on the big screen (this one may be projected); peeking shows it. */}
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={headerShowsImage(q)} clock={g} clear={peek} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={headerShowsImage(q)} clock={questionClock(g)} clear={peek} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
-        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
+        <QuestionCountdown g={g} />
         <div className="row-between">
           <span className="hint">{g.phase !== 'intro' && t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</span>
           {!reveal && (
@@ -241,7 +242,20 @@ function HostStage({ g }: { g: HostGameState }) {
             </button>
           )}
         </div>
-        <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={peek ? g.solution : null} variant="host" live={{ seed: g.playSeed, clock: g }} />
+        <AnswerBoard
+          q={q}
+          reveal={reveal ? g.reveal : null}
+          peek={peek ? g.solution : null}
+          variant="host"
+          live={{
+            ...livePlay(g),
+            // Buzz in, judged: the right answer only while peeking (this screen may be projected too).
+            judge: {
+              onJudge: (right) => socket.emit('host:judge', { questionIndex: g.questionIndex, right }, ack),
+              answer: peek && g.solution?.kind === 'buzz' ? g.solution.answer : undefined,
+            },
+          }}
+        />
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
       </div>
     );

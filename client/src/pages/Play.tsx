@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
-import { isPlayed, type Answer } from '../../../shared/questionTypes';
+import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useT } from '../i18n';
-import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionHeader } from '../live/components';
-import { AnswerInput, LockedAnswer, MyResult, headerShowsImage } from '../live/types';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { livePlay, questionClock } from '../live/clock';
+import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerScreen } from '../live/Wager';
@@ -190,6 +191,16 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       if (!r.ok) setError(r.error);
     });
   };
+  // Buzz in: ask for the turn ("too late" just means someone else was first).
+  const buzzIn = () => {
+    setError(null);
+    setSending(true);
+    socket.emit('player:buzz', { questionIndex: game.questionIndex }, (r) => {
+      setSending(false);
+      if (!r.ok && r.error !== 'too_late') setError(r.error);
+    });
+  };
+  const clock = questionClock(game);
 
   // A view of me from the previous question says nothing about this one (yet).
   const fresh = me.questionIndex === game.questionIndex;
@@ -197,10 +208,10 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   if (fresh && me.myAnswer !== null) {
     return (
       <section className="card center">
-        <h2>{t('live_locked_in')}</h2>
+        <h2>{t(lockedTitle(q))}</h2>
         <LockedAnswer q={q} answer={me.myAnswer} order={order} />
         {/* Answered already: the picture keeps clearing up, to see if it was right. */}
-        {q.reveal && q.image && <LiveReveal image={q.image} reveal={q.reveal} clock={game} />}
+        {q.reveal && q.image && <LiveReveal image={q.image} reveal={q.reveal} clock={clock} />}
         {game.wager && <WagerBadge w={game.wager} me={me} />}
         <p className="muted">{t('live_answered_count', { n: game.answeredCount, total: game.playerCount })}</p>
       </section>
@@ -209,12 +220,12 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={game} />
-      {game.closesAt && game.openedAt && <Countdown endsAt={game.closesAt} totalMs={game.closesAt - game.openedAt} pausedAt={game.pausedAt} />}
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} />
+      <QuestionCountdown g={game} />
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
       {/* Keyed by question so a half-made answer never carries over. */}
-      <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} live={{ seed: game.playSeed, clock: game }} />
+      <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} live={{ ...livePlay(game), me: me.playerId, buzzIn }} />
       {error && <p className="field-error center">{t(`live_err_${error}`)}</p>}
     </section>
   );
@@ -237,6 +248,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           +<CountUp from={0} to={r.points} />
         </p>
       )}
+      {/* A wrong buzz can cost points. */}
+      {r && r.points < 0 && <p className="big-number lost">−{-r.points}</p>}
       {r && r.streak > 1 && <p className="streak">{r.streak >= STREAK_FLAME ? <Flame streak={r.streak} text={t('live_streak', { n: r.streak })} /> : t('live_streak', { n: r.streak })}</p>}
       {r && r.comebackBonus > 0 && <p className="comeback">💪 {t('live_comeback_won', { n: r.comebackBonus })}</p>}
       {r?.wager && (
@@ -247,8 +260,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {/* A picture reveal: the whole picture, clear. */}
       {q?.reveal && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
       {/* A mini game has no right answer to show: just how mine went. */}
-      {q && !isPlayed(q.type) && <p className="hint">{t('live_correct_was')}</p>}
-      {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
+      {q && showsCorrect(q) && <p className="hint">{t('live_correct_was')}</p>}
+      {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       <p className="muted">{t('n_points', { n: me.score })}</p>
     </section>

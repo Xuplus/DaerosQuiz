@@ -858,3 +858,60 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 @media (max-width: 700px) {
   .seat-strip ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---------- Party types (Stop the clock, Cash out, Odd one out, Echo, Buzz in) ---------- */
+.party-input, .party-result, .party-board { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
+.party-input .hint, .party-result .hint, .party-board .hint { margin: 0; }
+.big-number.lost { color: var(--danger); }
+.big-press {
+  width: min(48vw, 190px, 26vh); aspect-ratio: 1; border-radius: 50%; border: 0; font-size: 1.5rem; font-weight: 800;
+  color: #fff; background: var(--accent); box-shadow: 0 8px 0 rgba(0, 0, 0, 0.35), 0 0 30px -6px var(--accent);
+  cursor: pointer; touch-action: manipulation; user-select: none; animation: pop-in 0.3s ease-out;
+}
+.big-press:active:not(:disabled) { transform: translateY(6px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.big-press:disabled { opacity: 0.45; cursor: default; }
+.big-press.cash { background: #2f9e5b; box-shadow: 0 8px 0 rgba(0, 0, 0, 0.35), 0 0 30px -6px #2f9e5b; }
+.big-press.buzz { background: var(--danger); box-shadow: 0 8px 0 rgba(0, 0, 0, 0.35), 0 0 30px -6px var(--danger); }
+
+.clock-face { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.clock-time { font-size: 4rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 0; line-height: 1.1; }
+.clock-time.hidden { color: var(--muted); animation: fade-up 0.3s ease-out; }
+.clock-face.big .clock-time { font-size: 18vh; }
+
+.cash-pot {
+  --pot: 0; width: min(52vw, 210px, 28vh); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle, #f5b700 calc(var(--pot) * 70%), var(--card) calc(var(--pot) * 70% + 1%));
+  border: 3px solid #f5b700; transform: scale(calc(0.8 + var(--pot) * 0.2));
+}
+.cash-pot-value { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); }
+.cash-pot.big { width: min(50vh, 90vw); }
+.cash-pot.big .cash-pot-value { font-size: 9vh; }
+
+.echo-buttons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; width: min(80vw, 320px); }
+.echo-button {
+  aspect-ratio: 1; border-radius: 18px; border: 0; display: grid; place-items: center; font-size: 2.4rem; color: #fff;
+  background: var(--opt); filter: brightness(0.4) saturate(0.7); touch-action: manipulation; user-select: none;
+}
+button.echo-button { cursor: pointer; }
+button.echo-button:not(:disabled) { filter: brightness(0.85); }
+button.echo-button:disabled { cursor: default; }
+.echo-button.lit { filter: none; box-shadow: 0 0 28px var(--opt); }
+.echo-button.flash { filter: none; background: #fff; color: #1a1d2a; box-shadow: 0 0 28px #fff; }
+.present .echo-buttons { width: min(40vh, 60vw); }
+
+.buzz-call { font-size: 2rem; font-weight: 800; margin: 0; animation: pad-pulse 1.2s ease-in-out infinite; }
+.present .buzz-call { font-size: 8vh; }
+.buzz-banner { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 18px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); width: 100%; max-width: 520px; animation: pop-in 0.3s ease-out; }
+.buzz-banner.mine { border-color: var(--danger); box-shadow: 0 0 24px -6px var(--danger); }
+.buzz-who { font-size: 1.5rem; font-weight: 800; margin: 0; overflow-wrap: anywhere; }
+.present .buzz-banner { max-width: 70vw; }
+.present .buzz-who { font-size: 6vh; }
+.buzz-turns li.right span:first-child { color: var(--ok); font-weight: 800; }
+.buzz-turns li.wrong { opacity: 0.7; }
+.buzz-turns li.wrong span:first-child { color: var(--danger); font-weight: 800; }
+.judge { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.judge-answer { font-size: 1.2rem; font-weight: 700; margin: 0; }
+.judge-buttons { display: flex; gap: 12px; }
+.judge-buttons button { font-size: 1.2rem; font-weight: 800; padding: 12px 22px; border-radius: 12px; border: 0; color: #fff; cursor: pointer; }
+.judge-right { background: #2f9e5b; }
+.judge-wrong { background: var(--danger); }

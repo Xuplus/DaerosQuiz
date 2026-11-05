@@ -105,6 +105,16 @@ export const sfx = {
   }),
   /** Leaderboard slides in. */
   leaderboard: () => play((t) => [392, 440, 493.88, C5, 587.33, E5].forEach((f, i) => note(f, t + i * 0.05, 0.12, { gain: 0.12 }))),
+  /** Someone buzzed in (Buzz in). */
+  buzz: () => play((t) => {
+    note(220, t, 0.35, { type: 'square', gain: 0.1 });
+    note(330, t, 0.35, { type: 'square', gain: 0.06 });
+  }),
+  /** A buzzed answer was wrong: the question goes on. */
+  wrong: () => play((t) => {
+    note(311.13, t, 0.18, { type: 'sawtooth', gain: 0.07 });
+    note(233.08, t + 0.16, 0.3, { type: 'sawtooth', gain: 0.07 });
+  }),
   /** Winner revealed on the podium. */
   fanfare: () => play((t) => {
     [392, C5, E5].forEach((f, i) => note(f, t + i * 0.12, 0.14, { type: 'square', gain: 0.07 }));

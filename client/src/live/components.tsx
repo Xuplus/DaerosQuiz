@@ -1,6 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { STREAK_FLAME, type LeaderboardEntry } from '../../../shared/protocol';
-import type { PublicQuestion } from '../../../shared/questionTypes';
+import { hidesClock, type PublicQuestion } from '../../../shared/questionTypes';
+import type { PublicGameState } from '../../../shared/protocol';
+import { questionClock } from './clock';
 import { useT } from '../i18n';
 import { mediaUrl } from '../media';
 import { OPTION_SHAPES } from '../questionTypes';
@@ -107,6 +109,16 @@ export function Countdown({ endsAt, totalMs, pausedAt }: { endsAt: number; total
       </span>
     </div>
   );
+}
+
+/**
+ * The open question's countdown: stopped during a Buzz in turn, and not shown
+ * at all when it would give the game away (Stop the clock, Cash out).
+ */
+export function QuestionCountdown({ g }: { g: PublicGameState }) {
+  const c = questionClock(g);
+  if (g.phase !== 'open' || !g.question || hidesClock(g.question.type) || c.closesAt === null || c.openedAt === null) return null;
+  return <Countdown endsAt={c.closesAt} totalMs={c.closesAt - c.openedAt} pausedAt={c.pausedAt ?? g.pausedAt} />;
 }
 
 /**

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { MAX_SEATS, seatLights, seatPad, type SeatLights, type SeatPad } from '../../../shared/controllers';
+import { MAX_SEATS, seatLights, seatPad, type SeatLights, type SeatMoment, type SeatPad } from '../../../shared/controllers';
 import { idleLights, lightsCommand, vibrateCommand, type MasterLine } from '../../../shared/controllerSerial';
 import type { Ack, HostGameState, HostPlayer } from '../../../shared/protocol';
 import type { PadButton } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
+import { openMs } from '../live/clock';
 import { socket } from '../socket';
 import { simKey } from './keyboard';
 import { useSerialMaster, type MasterSeat, type MasterView } from './serialMaster';
@@ -17,9 +18,19 @@ import { useSerialMaster, type MasterSeat, type MasterView } from './serialMaste
 // without one, from the keyboard (keyboard.ts) and the on-screen pads
 // (SeatStrip.tsx). Each seat's lights go back to the master as `L` lines.
 
-/** Buzz lengths (ms): a seat joining, and a right answer at the reveal. */
+/** Buzz lengths (ms): a seat joining, a right answer at the reveal, a seat getting the turn (Buzz in). */
 const BUZZ_JOIN = 120;
 const BUZZ_RIGHT = 250;
+const BUZZ_TURN = 180;
+/** Seats whose lights follow the clock (mini games) are redrawn this often (ms). */
+const CLOCKED_MS = 50;
+
+/** The moment as a seat's pad sees it: the question's clock, the game's seed, whose turn it is. */
+const momentOf = (g: HostGameState, seat: number): SeatMoment => ({
+  ms: openMs(g),
+  seed: g.playSeed,
+  turn: g.buzz ? (g.buzz.seat === seat ? 'mine' : 'other') : null,
+});
 
 export interface SeatView {
   seat: number;
@@ -155,26 +166,31 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
           });
         return;
       }
-      const pad = seatPad(game.phase, game.question);
+      const pad = seatPad(game.phase, game.question, momentOf(game, seat));
       const s = input(seat, game);
       if (game.paused || !pad || s.sent || p.answered) return;
       const r = pad.press(s.picked, button);
       s.picked = r.picked;
       s.pad = pad;
-      if (r.answer !== undefined) {
-        s.sent = true;
-        const done = (res: Ack) => {
-          if (!res.ok && res.error !== 'already_answered') s.sent = false;
-          rerender();
-        };
-        const questionIndex = game.questionIndex;
-        if (game.phase === 'wager') socket.emit('host:seatBet', { seat, questionIndex, share: r.answer as number }, done);
-        else socket.emit('host:seatAnswer', { seat, questionIndex, answer: r.answer }, done);
-      }
+      // Buzz in: the server decides who was first (the turn shows in the next state).
+      if (r.buzz) socket.emit('host:seatBuzz', { seat, questionIndex: game.questionIndex }, () => rerender());
+      if (r.answer !== undefined) send(seat, game, s, r.answer);
       rerender();
     },
     [on, online],
   );
+
+  /** A seat's answer (or bet) for this step: sent once, again only if the server didn't take it. */
+  function send(seat: number, game: HostGameState, s: Input, answer: unknown) {
+    s.sent = true;
+    const done = (res: Ack) => {
+      if (!res.ok && res.error !== 'already_answered' && res.error !== 'too_late') s.sent = false;
+      rerender();
+    };
+    const questionIndex = game.questionIndex;
+    if (game.phase === 'wager') socket.emit('host:seatBet', { seat, questionIndex, share: answer as number }, done);
+    else socket.emit('host:seatAnswer', { seat, questionIndex, answer }, done);
+  }
   pressRef.current = press;
 
   // The keyboard simulator (while no USB master is connected).
@@ -192,21 +208,43 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
   }, [on, usb, press]);
 
   const pad = g ? seatPad(g.phase, g.question) : null;
+  const seatPads = new Map<number, SeatPad | null>();
   const seats: SeatView[] = Array.from({ length: MAX_SEATS }, (_, i) => {
     const seat = i + 1;
     const player = g?.players.find((p) => p.seat === seat) ?? null;
     const s = g ? input(seat, g) : null;
+    // Pads that depend on the moment (mini games, turns) are bound per seat.
+    const own = g && pad && (pad.clocked || pad.look) ? seatPad(g.phase, g.question, momentOf(g, seat)) : pad;
+    seatPads.set(seat, own);
     const lights = seatLights({
       seat,
       joined: !!player?.connected,
       phase: g?.phase ?? 'lobby',
       paused: g?.paused ?? false,
-      pad: g?.phase === 'reveal' ? (s?.pad ?? null) : pad,
+      pad: g?.phase === 'reveal' ? (s?.pad ?? null) : own,
       picked: s?.picked ?? [],
       answered: !!player?.answered || !!s?.sent,
       fraction: player?.fraction ?? null,
     });
     return { seat, player, lights, hw: usb ? master.seats[i] : null };
+  });
+
+  // Mini games played on a seat's buttons: redraw on the clock, and send the answer when it's due.
+  const clocked = !!pad?.clocked && g?.phase === 'open' && !g.paused;
+  useEffect(() => {
+    if (!on || !clocked) return;
+    const h = setInterval(rerender, CLOCKED_MS);
+    return () => clearInterval(h);
+  }, [on, clocked]);
+  useEffect(() => {
+    if (!on || !g || g.phase !== 'open' || g.paused) return;
+    for (const { seat, player } of seats) {
+      const own = seatPads.get(seat);
+      const s = input(seat, g);
+      if (!own?.due || !player?.connected || player.answered || s.sent) continue;
+      const answer = own.due(s.picked);
+      if (answer !== undefined) send(seat, g, s, answer);
+    }
   });
 
   // The master's lights and buzzes: only what changed, only to controllers that are on.
@@ -223,6 +261,12 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
       if (g.phase === 'reveal' && player?.fraction === 1 && !buzzed.current.has(key)) {
         buzzed.current.add(key);
         master.send(vibrateCommand(seat, BUZZ_RIGHT));
+      }
+      // Buzz in: the seat that got the turn feels it.
+      const turn = g.buzz?.seat === seat ? `${key}:turn:${g.buzz.at}` : null;
+      if (turn && !buzzed.current.has(turn)) {
+        buzzed.current.add(turn);
+        master.send(vibrateCommand(seat, BUZZ_TURN));
       }
     }
   });

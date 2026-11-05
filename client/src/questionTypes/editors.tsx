@@ -17,7 +17,16 @@ import {
   ownsImage,
   playIssues,
   roundTo,
+  BUZZ_ANSWER_MAX,
+  BUZZ_ANSWER_SECS,
+  BUZZ_PENALTIES,
+  CLOCK_LIMITS,
+  type BuzzQuestion,
+  type CashoutQuestion,
   type CatchQuestion,
+  type ClockQuestion,
+  type EchoQuestion,
+  type OddQuestion,
   type MatchPair,
   type MatchQuestion,
   type MatchSide,
@@ -34,6 +43,7 @@ import {
 } from '../../../shared/questionTypes';
 import { typeFeature, type FeatureId } from '../../../shared/features';
 import { CATCH_LIMITS, CATCH_SPEEDS, CATCH_START_MS, type CatchSpeed } from '../../../shared/catchGame';
+import { ECHO_MAX, ECHO_SPEEDS, type EchoSpeed } from '../../../shared/echoGame';
 import { scoreAnswer } from '../../../shared/scoring';
 import { CatchField } from '../live/Catch';
 import type { FeatureGate } from '../features';
@@ -135,7 +145,8 @@ export function QuestionEditor({
         <label>
           {t('time_limit')}
           <select value={q.timeLimitSec} onChange={(e) => set('timeLimitSec', Number(e.target.value))}>
-            {TIME_LIMITS.map((s) => (
+            {/* Imported (or older) questions may carry a non-preset value; keep it selectable. */}
+            {[...new Set<number>([...TIME_LIMITS, q.timeLimitSec])].sort((a, b) => a - b).map((s) => (
               <option key={s} value={s}>
                 {t('seconds', { n: s })}
               </option>
@@ -208,6 +219,11 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   match: MatchEditor,
   pin: PinEditor,
   catch: CatchEditor,
+  clock: ClockEditor,
+  cashout: CashoutEditor,
+  odd: (p) => <OptionsEditor {...p} />,
+  echo: EchoEditor,
+  buzz: BuzzEditor,
 };
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
@@ -237,9 +253,12 @@ function TrueFalseEditor({ q, onChange }: { q: TrueFalseQuestion; onChange: Chan
   );
 }
 
-function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion; onChange: Change<Question> }) {
+function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion | OddQuestion | BuzzQuestion; onChange: Change<Question> }) {
   const t = useT();
-  const isSingle = q.type === 'single';
+  const isSingle = q.type === 'single' || q.type === 'buzz';
+  // Odd one out has no right answer: no ✓ to tick.
+  const marks = q.type !== 'odd';
+  const hint = q.type === 'odd' ? 'odd_editor_hint' : q.type === 'buzz' ? 'buzz_options_hint' : isSingle ? 'single_hint' : 'multi_hint';
   const setOptions = (options: Option[]) => onChange({ ...q, options });
   const update = (i: number, patch: Partial<Option>) => setOptions(q.options.map((o, j) => (j === i ? { ...o, ...patch } : o)));
   const toggleCorrect = (i: number) =>
@@ -253,7 +272,7 @@ function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion; onC
   return (
     <fieldset className="answers">
       <legend>
-        {t('answers')} <span className="hint">{t(isSingle ? 'single_hint' : 'multi_hint')}</span>
+        {t('answers')} <span className="hint">{t(hint)}</span>
       </legend>
       {q.options.map((o, i) => (
         <div key={o.id} className={`option-row opt-${i} ${o.correct ? 'correct' : ''}`}>
@@ -267,16 +286,18 @@ function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion; onC
             onChange={(e) => update(i, { text: e.target.value })}
           />
           <ImagePicker compact value={o.image} onChange={(ref) => update(i, { image: ref })} />
-          <button
-            type="button"
-            className={`correct-toggle ${o.correct ? 'on' : ''}`}
-            role={isSingle ? 'radio' : 'checkbox'}
-            aria-checked={o.correct}
-            title={t('mark_correct')}
-            onClick={() => toggleCorrect(i)}
-          >
-            ✓
-          </button>
+          {marks && (
+            <button
+              type="button"
+              className={`correct-toggle ${o.correct ? 'on' : ''}`}
+              role={isSingle ? 'radio' : 'checkbox'}
+              aria-checked={o.correct}
+              title={t('mark_correct')}
+              onClick={() => toggleCorrect(i)}
+            >
+              ✓
+            </button>
+          )}
           <button
             type="button"
             className="ghost icon"
@@ -668,5 +689,140 @@ function CatchEditor({ q, onChange }: { q: CatchQuestion; onChange: Change<Quest
         </div>
       )}
     </fieldset>
+  );
+}
+
+function ClockEditor({ q, onChange }: { q: ClockQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<ClockQuestion>) => onChange({ ...q, ...patch });
+  return (
+    <fieldset className="answers">
+      <legend>
+        ⏱ {t('clock_settings')} <span className="hint">{t('clock_editor_hint')}</span>
+      </legend>
+      <div className="field-row">
+        <label>
+          {t('clock_target_label', { n: q.targetSec })}
+          <input
+            type="range"
+            min={CLOCK_LIMITS.target.min}
+            max={CLOCK_LIMITS.target.max}
+            value={q.targetSec}
+            onChange={(e) => {
+              const targetSec = Number(e.target.value);
+              // Keep the clock hidden before the target, and time to press after it.
+              set({ targetSec, shownSec: Math.min(q.shownSec, targetSec - 1), timeLimitSec: Math.max(q.timeLimitSec, TIME_LIMITS.find((n) => n >= targetSec + q.marginSec + 2) ?? 240) });
+            }}
+          />
+        </label>
+        <label>
+          {t('clock_shown_label', { n: q.shownSec })}
+          <input type="range" min={0} max={q.targetSec - 1} value={Math.min(q.shownSec, q.targetSec - 1)} onChange={(e) => set({ shownSec: Number(e.target.value) })} />
+        </label>
+        <label>
+          {t('clock_margin_label', { n: q.marginSec })}
+          <input
+            type="range"
+            min={CLOCK_LIMITS.margin.min}
+            max={CLOCK_LIMITS.margin.max}
+            value={q.marginSec}
+            onChange={(e) => {
+              const marginSec = Number(e.target.value);
+              set({ marginSec, timeLimitSec: Math.max(q.timeLimitSec, TIME_LIMITS.find((n) => n >= q.targetSec + marginSec + 2) ?? 240) });
+            }}
+          />
+        </label>
+      </div>
+      <p className="hint">{t('clock_scoring_hint', { n: q.marginSec })}</p>
+    </fieldset>
+  );
+}
+
+function CashoutEditor(_p: { q: CashoutQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  return (
+    <fieldset className="answers">
+      <legend>💰 {t('type_cashout')}</legend>
+      <p className="hint">{t('cash_editor_hint')}</p>
+    </fieldset>
+  );
+}
+
+function EchoEditor({ q, onChange }: { q: EchoQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<EchoQuestion>) => onChange({ ...q, ...patch });
+  return (
+    <fieldset className="answers">
+      <legend>
+        🔁 {t('catch_settings')} <span className="hint">{t('echo_editor_hint')}</span>
+      </legend>
+      <div className="field-row">
+        <label>
+          {t('echo_goal_label', { n: q.goal })}
+          <input type="range" min={1} max={ECHO_MAX} value={q.goal} onChange={(e) => set({ goal: Number(e.target.value) })} />
+        </label>
+        <label>
+          {t('catch_speed')}
+          <select value={q.speed} onChange={(e) => set({ speed: e.target.value as EchoSpeed })}>
+            {ECHO_SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {t(`catch_speed_${s}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="hint">{t('echo_scoring_hint', { n: q.goal })}</p>
+    </fieldset>
+  );
+}
+
+function BuzzEditor({ q, onChange }: { q: BuzzQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<BuzzQuestion>) => onChange({ ...q, ...patch });
+  return (
+    <>
+      <fieldset className="answers">
+        <legend>
+          🔔 {t('type_buzz')} <span className="hint">{t('buzz_editor_hint')}</span>
+        </legend>
+        <label className="check">
+          <input type="checkbox" checked={q.judged} onChange={(e) => set({ judged: e.target.checked })} />
+          {t('buzz_judged_label')}
+        </label>
+        <p className="hint">{t(q.judged ? 'buzz_judged_hint' : 'buzz_options_mode_hint')}</p>
+        {q.judged && (
+          <label>
+            {t('buzz_answer_label')}
+            <input maxLength={BUZZ_ANSWER_MAX} placeholder={t('buzz_answer_ph')} value={q.answer} onChange={(e) => set({ answer: e.target.value })} />
+          </label>
+        )}
+        <div className="field-row">
+          {!q.judged && (
+            <label>
+              {t('buzz_answer_sec')}
+              <select value={q.answerSec} onChange={(e) => set({ answerSec: Number(e.target.value) })}>
+                {BUZZ_ANSWER_SECS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} s
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            {t('buzz_penalty')}
+            <select value={q.penalty} onChange={(e) => set({ penalty: Number(e.target.value) })}>
+              {BUZZ_PENALTIES.map((n) => (
+                <option key={n} value={n}>
+                  {n ? `−${n} %` : t('buzz_penalty_none')}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      {!q.judged && <OptionsEditor q={q} onChange={onChange} />}
+    </>
   );
 }

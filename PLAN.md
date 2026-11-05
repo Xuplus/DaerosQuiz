@@ -417,7 +417,10 @@ behind a `soon` card so the platform plumbing is proven before features pile up.
 | 11 ✅ | **Registry refactor + Closest number + Order it** (§14) | Old types unchanged (all earlier tests pass); new types playable on phones: `types.test.ts`, checked in the browser with 3 phones + presenter + report |
 | 12 ✅ | **Match pairs + Pin on image** (§14) | Playable on phones; pin heat map on the presenter: `matchPin.test.ts`, checked in the browser with 14 bots + 3 phones + presenter + report |
 | 13 ✅ | **Picture reveal** — a setting on any question with a picture: pixelated, zoomed in, blocked out, blurred, spotlight, shuffled tiles (§13) | Phones never get the picture before the reveal; same frame on every screen, follows pause and restart: `reveal.test.ts`, checked in the browser (editor preview + presenter + host + phone) |
-| 14+ | Other ideas from §13 | — |
+| 15 🧪 | **Coin catch** — first mini game, played on phones, replayed by the server (§14) | `catch.test.ts`, checked in the browser |
+| 16 🟡 | **Physical controllers** — seats, keyboard simulator, USB master (Web Serial), firmware (§14) | Web side + firmware built and tested; real boards next |
+| 17 🧪 | **Party types** — Stop the clock, Cash out, Odd one out, Echo, Buzz in (judged or options) (§14) | `party.test.ts`; checked in the browser with a phone + 2 simulated seats; previews until released |
+| 18+ | Other ideas from §13 | — |
 
 ---
 
@@ -802,3 +805,51 @@ As built (web side):
   no reading by the web app).
 
 Next: the acceptance tests in the spec (§8) with real boards.
+
+### Phase 17 as built — Party types (previews, controller-friendly)
+
+Five types that play as well on the controllers' buttons as on phones. All are
+`preview: true` (admins-only until released in Settings → Features), so a quiz
+using them stays private.
+
+- **Stop the clock** (`clock.ts`): a clock counts up, hides after `shownSec`,
+  and players stop it as close to `targetSec` as they can. The server's time
+  is the answer (`stamp`); full points within 0.1 s, nothing beyond
+  ±`marginSec`. No countdown on screen (`hidesClock`), no speed bonus
+  (`untimed`). Pad: the big button.
+- **Cash out** (`cashout.ts`): a pot grows (`potShare`: time^1.5) and crashes
+  at a seeded moment between 15 % and 95 % of the time limit (`cutoff`, from
+  the server-only `questionSeed`, never sent to a screen). Cashing out banks
+  the pot; at the crash answers are refused (`too_late`) and the question ends
+  (the engine's deadline is the crash + grace). The crash is written into
+  answers only at close (`close`), so the host solution says nothing before.
+  No countdown either. Pad: the big button.
+- **Odd one out** (`odd.ts`): options without a right one; score =
+  (answered − same pick) / (answered − 1), so a lone pick earns everything and
+  a unanimous one nothing. Re-scored at close (`close`) once every pick is in.
+  Pad: pick one.
+- **Echo** (`echo.ts`, `shared/echoGame.ts`): a Simon-style mini game on the
+  four buttons; the sequence comes from `playSeed`, one step longer each
+  round, full points at `goal` rounds. Phones and seats (run by the presenter
+  page, `clocked` pad + `due` answer) send every press once; `settle` replays
+  them and caps the rounds by the time it takes to show them.
+- **Buzz in** (`buzz.ts`): the first to buzz gets the turn and the main clock
+  stops (`LiveGame.buzz`, checkpointed; `BuzzInfo` in the public state).
+  Options mode: the player picks within `answerSec`. **Judged** (`judged`
+  flag): no options anywhere; the player says the answer and the host marks it
+  (`host:judge`, ↑ / ↓ on the presenter; the host screen shows `answer` only
+  while peeking, the presenter never). Wrong = −`penalty` % (never below 0),
+  and the others can buzz again; right ends the question. Players who never
+  buzzed aren't idle and keep their streak. Engine: `buzzIn`, `turnAnswer`,
+  `judge`, `endTurn`/`dropTurn` (disconnect, kick), pause and restart shift
+  the turn. The type module provides `turns` (turn length, verdict answer), so
+  the engine never builds an answer itself. Events: `player:buzz`,
+  `host:seatBuzz`, `host:judge` (`PROTOCOL_VERSION` 15).
+- **Pads got a context** (`PadContext`: ms since open, seed, whose turn) and
+  optional `look` (lights), `due` (send now) and `clocked` (re-render while
+  open); the big button can be `go` / `seat` / `turn` / `off`.
+- **Fairness note:** phones and seats race for a buzz with different lag
+  (Wi-Fi vs USB); the server's arrival order decides.
+
+Next: playtest the five with real people, then release the ones that work
+(Settings → Features).

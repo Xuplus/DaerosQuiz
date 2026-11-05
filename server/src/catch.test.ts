@@ -77,11 +77,11 @@ test('the question type: issues, settling, grading, summary', () => {
   const moves = bot(settings, 'x', 'coin');
   const real = replayCatch(settings, 'x', moves);
   // What the phone claims is ignored: the server plays the moves again.
-  const settled = acceptAnswer(q, { coins: 99, mine: false, ticks: 1, moves }, { seed: 'x', maxTicks: 10_000 });
+  const settled = acceptAnswer(q, { coins: 99, mine: false, ticks: 1, moves }, { seed: 'x', maxTicks: 10_000, elapsedMs: 0 });
   assert.deepEqual(settled?.answer, real);
-  assert.equal(acceptAnswer(q, { coins: 3, mine: false, ticks: 10 }, { seed: 'x', maxTicks: 10_000 }), null, 'no moves, no score');
+  assert.equal(acceptAnswer(q, { coins: 3, mine: false, ticks: 10 }, { seed: 'x', maxTicks: 10_000, elapsedMs: 0 }), null, 'no moves, no score');
   assert.deepEqual(acceptAnswer(q, { ...real }), { answer: real }, 'a stored outcome reads back');
-  const early = acceptAnswer(q, { ...real, moves }, { seed: 'x', maxTicks: 100 });
+  const early = acceptAnswer(q, { ...real, moves }, { seed: 'x', maxTicks: 100, elapsedMs: 0 });
   assert.equal((early?.answer as { ticks: number } | undefined)?.ticks, 100, 'only as far as the clock allows');
 
   assert.equal(grade(q, { coins: 5, mine: true, ticks: 50 }), 0.5);
@@ -108,8 +108,8 @@ test('the question type: issues, settling, grading, summary', () => {
 });
 
 test('it is a preview: admins-only until released', () => {
-  assert.deepEqual(adminOnlyFeatures({}), ['type.catch']);
-  assert.deepEqual(adminOnlyFeatures({ 'type.catch': 'everyone' }), []);
+  assert.deepEqual(adminOnlyFeatures({}), ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz']);
+  assert.deepEqual(adminOnlyFeatures({ 'type.catch': 'everyone' }), ['type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz']);
 });
 
 function liveGame(): LiveGame {

@@ -37,7 +37,8 @@ const CHECKPOINT_MS = 2000;
 const REACTION_BATCH_MS = 500;
 
 /** What, if changed by a mutation, means everyone must hear about it right away. */
-const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.awardIndex}|${g.paused}`;
+// A turn changing hands (Buzz in) is sent at once too: every screen waits on it.
+const stamp = (g: LiveGame) => `${g.phase}|${g.questionIndex}|${g.awardIndex}|${g.paused}|${g.buzz?.playerId ?? ''}|${g.buzz?.at ?? ''}`;
 
 /**
  * Owns the in-memory games: PINs, timers, broadcasting and persistence. All

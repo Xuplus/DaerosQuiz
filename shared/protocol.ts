@@ -6,7 +6,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 export interface HelloRequest {
   protocol: number;
@@ -96,8 +96,10 @@ export interface PublicGameState {
   readMs: number;
   openedAt: number | null;
   closesAt: number | null;
-  /** While a mini game (Coin catch) is open: its seed, so every phone plays the same rain. */
+  /** While a mini game (Coin catch, Echo) is open: its seed, so every phone plays the same game. */
   playSeed: string | null;
+  /** Buzz in: whose turn it is (the question's clock is stopped meanwhile: `closesAt` is null). */
+  buzz: BuzzInfo | null;
   reveal: RevealInfo | null;
   leaderboard: LeaderboardEntry[] | null;
   /** Whether players may send emoji reactions right now (host setting + phase). */
@@ -109,6 +111,20 @@ export interface PublicGameState {
   awardIndex: number;
   awardCount: number;
   serverNow: number;
+}
+
+/** A turn on a Buzz in question. */
+export interface BuzzInfo {
+  playerId: string;
+  name: string;
+  /** A controller seat's number, or null for a phone. */
+  seat: number | null;
+  /** When the turn runs out (server ms); null when the host judges it. */
+  endsAt: number | null;
+  /** When they buzzed (server ms): the question's clock stopped then… */
+  at: number;
+  /** …with this much time left on it (ms). */
+  left: number;
 }
 
 export interface QuestionResult {
@@ -232,6 +248,8 @@ export interface ClientToServerEvents {
   'player:answer': (req: { questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   /** Bet on a wager question; `share` is one of WAGER_SHARES. First bet is final. */
   'player:bet': (req: { questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
+  /** Buzz in: ask for the turn (the first one wins it). */
+  'player:buzz': (req: { questionIndex: number }, cb: (res: Ack) => void) => void;
   'player:leave': () => void;
   /** An emoji reaction (index into REACTIONS); fire-and-forget, rate-limited, batched. */
   'player:react': (req: { r: number }) => void;
@@ -256,6 +274,10 @@ export interface ClientToServerEvents {
   // Physical controllers (hardware/CONTROLLERS.md): the presenter page answers for each seat.
   /** A seat's controller came online (joins the game as a player named `name`, or reconnects) or went offline. */
   'host:seat': (req: { seat: number; name: string; online: boolean }, cb: (res: Ack) => void) => void;
+  /** A controller seat buzzes (Buzz in), from the presenter page that owns it. */
+  'host:seatBuzz': (req: { seat: number; questionIndex: number }, cb: (res: Ack) => void) => void;
+  /** Buzz in, judged: the spoken answer of the player whose turn it is was right or wrong. */
+  'host:judge': (req: { questionIndex: number; right: boolean }, cb: (res: Ack) => void) => void;
   'host:seatAnswer': (req: { seat: number; questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   'host:seatBet': (req: { seat: number; questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
   /** Lobby only: leave these questions out of this game (e.g. the ones seats can't answer). */

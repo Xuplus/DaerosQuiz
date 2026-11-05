@@ -8,6 +8,8 @@ import { ChoiceTile, choicesOf, type Choice } from './components';
 import { PinCanvas, type Ring } from './Pin';
 import { CatchField, type CatchClock } from './Catch';
 import { serverNow } from '../socket';
+import type { BuzzInfo } from '../../../shared/protocol';
+import { buzzUi, cashoutUi, clockUi, echoUi, oddUi } from './partyTypes';
 
 // The live half of the question-type registry: what each type looks like on
 // the player's phone and on the shared screens (presenter, host, report).
@@ -21,10 +23,20 @@ export interface RevealData {
   answered: number;
 }
 
-/** The live question's clock and its mini-game seed (`PublicGameState.playSeed`). */
+/** The live question's clock (`questionClock`) and its mini-game seed (`PublicGameState.playSeed`). */
 export interface LivePlay {
   seed: string | null;
   clock: RevealClock;
+  /** The game's pause (the question's clock above also stops during a turn). */
+  pausedAt?: number | null;
+  /** Buzz in: whose turn it is. */
+  buzz?: BuzzInfo | null;
+  /** Phone: the player's own id (is the turn mine?). */
+  me?: string | null;
+  /** Phone: ask for the turn. */
+  buzzIn?: () => void;
+  /** Host screens: mark the turn's spoken answer; `answer` (what's right) only on the host's own screen, never the presenter's. */
+  judge?: { onJudge: (right: boolean) => void; answer?: string; keys?: true };
 }
 
 export interface TypeUi {
@@ -32,13 +44,17 @@ export interface TypeUi {
   Input(p: { q: PublicQuestion; order: string[] | null; disabled: boolean; send: (a: Answer) => void; live: LivePlay }): ReactNode;
   /** Phone, once answered. */
   Locked(p: { q: PublicQuestion; answer: Answer; order: string[] | null }): ReactNode;
-  /** Phone, reveal: the right answer, and how mine compares. */
-  Result(p: { q: PublicQuestion; solution: Solution; answer: Answer | null }): ReactNode;
+  /** Phone, reveal: the right answer, and how mine compares (`summary`: how the room answered). */
+  Result(p: { q: PublicQuestion; solution: Solution; answer: Answer | null; summary?: AnswerSummary }): ReactNode;
   /**
    * Shared screens: the question's answers while open, the room's answers at
    * the reveal. `peek` is the host's own "show answer" (never on the presenter).
    */
   Board(p: { q: PublicQuestion; reveal: RevealData | null; peek: Solution | null; variant: BoardVariant; live?: LivePlay }): ReactNode;
+  /** The phone's heading once answered (an i18n key; default "locked in"). */
+  lockedTitle?: string;
+  /** No "the right answer was" at the reveal (mini games, Odd one out…). */
+  noCorrect?: true;
 }
 export type BoardVariant = 'present' | 'host' | 'report';
 
@@ -50,7 +66,7 @@ const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
 
 // ------------------------------------------------------------------ choice
 
-function ChoiceInput({ q, order, disabled, send, multi, toAnswer }: Parameters<TypeUi['Input']>[0] & { multi: boolean; toAnswer: (keys: string[]) => Answer }) {
+export function ChoiceInput({ q, order, disabled, send, multi, toAnswer }: Parameters<TypeUi['Input']>[0] & { multi: boolean; toAnswer: (keys: string[]) => Answer }) {
   const t = useT();
   const [picked, setPicked] = useState<string[]>([]);
   const choices = choicesOf(q, useLabels(), order);
@@ -72,7 +88,7 @@ function ChoiceInput({ q, order, disabled, send, multi, toAnswer }: Parameters<T
   );
 }
 
-function ChoiceBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
+export function ChoiceBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]) {
   const t = useT();
   const choices = choicesOf(q, useLabels());
   const correct = reveal?.solution.kind === 'choice' ? reveal.solution.correct : null;
@@ -844,6 +860,7 @@ function CatchBoard({ q, reveal, variant, live }: Parameters<TypeUi['Board']>[0]
 }
 
 const catchUi: TypeUi = {
+  noCorrect: true,
   Input: CatchInput,
   Locked: ({ q, answer }) => (isCatch(answer) ? <CatchOutcome a={answer} goal={q.catch?.goal ?? 0} /> : null),
   Result: function Result({ solution, answer }) {
@@ -865,12 +882,22 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
   match: matchUi,
   pin: pinUi,
   catch: catchUi,
+  clock: clockUi,
+  cashout: cashoutUi,
+  odd: oddUi,
+  echo: echoUi,
+  buzz: buzzUi,
 };
 
 const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;
 
 /** Whether a question header should show the question's image (not when the type draws it: `ownsImage` in the shared registry). */
 export const headerShowsImage = (q: PublicQuestion) => !ownsImage(q.type);
+
+/** The phone's heading once answered (an i18n key). */
+export const lockedTitle = (q: PublicQuestion) => ui(q).lockedTitle ?? 'live_locked_in';
+/** Whether the reveal names a right answer for this question. */
+export const showsCorrect = (q: PublicQuestion) => !ui(q).noCorrect;
 
 export const AnswerInput = (p: Parameters<TypeUi['Input']>[0]) => {
   const C = ui(p.q).Input;

@@ -60,6 +60,8 @@ function seatStatus({ seat, player, hw }: SeatView, c: Controllers, g: HostGameS
   }
   if (!player) return t('seat_join');
   if (!player.connected) return t('seat_offline');
+  // Buzz in: whose turn it is.
+  if (g.phase === 'open' && g.buzz?.seat === seat) return '🔔';
   return player.answered && (g.phase === 'open' || g.phase === 'wager') ? '✓' : '';
 }
 

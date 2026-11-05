@@ -2,7 +2,7 @@
 // publicView (identical for everyone, no correct answers before REVEAL) and
 // their own selfView; the host's control screen gets hostView.
 import type { ShownAward } from '../../../shared/awards';
-import type { HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
+import type { BuzzInfo, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
 import { isPlayed, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
 import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, isOver, questionSeed, rankings, reactionsAllowed, type LiveGame, type LivePlayer } from './engine';
@@ -37,6 +37,7 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     closesAt: g.closesAt,
     // Only once it's open: knowing the rain during the intro would be a head start.
     playSeed: q && g.phase === 'open' && isPlayed(q.type) ? questionSeed(g) : null,
+    buzz: buzzInfo(g),
     reveal: g.phase === 'reveal' ? g.reveal : null,
     leaderboard: SHOWS_BOARD.has(g.phase) ? board(g, ranked) : null,
     reactions: reactionsAllowed(g),
@@ -46,6 +47,12 @@ export function publicView(g: LiveGame, now: number, ranked = rankings(g)): Publ
     awardCount: g.awards.length,
     serverNow: now,
   };
+}
+
+function buzzInfo(g: LiveGame): BuzzInfo | null {
+  const b = g.phase === 'open' ? g.buzz : null;
+  const p = b && g.players.get(b.playerId);
+  return b && p ? { playerId: p.id, name: p.name, seat: p.seat, endsAt: b.endsAt, at: b.at, left: b.left } : null;
 }
 
 /** The current wager question's bet, as counts only: who bet what stays private. */

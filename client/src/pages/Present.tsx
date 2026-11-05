@@ -6,7 +6,9 @@ import { simKey } from '../controllers/keyboard';
 import { useControllers, type Controllers } from '../controllers/useControllers';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
-import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { livePlay, questionClock } from '../live/clock';
+import { hidesClock } from '../../../shared/questionTypes';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
@@ -49,10 +51,14 @@ export function Present() {
     };
   }, []);
 
-  // Keyboard: Space/→/Enter next, P pause, F full screen, M sound.
+  // Keyboard: Space/→/Enter next, P pause, F full screen, M sound; ↑ / ↓ judge a spoken answer (Buzz in).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !g) return;
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && g.buzz && g.question?.buzz?.judged) {
+        e.preventDefault();
+        return judge(g, e.key === 'ArrowUp');
+      }
       // With simulated controllers, the letter and number keys are theirs (useControllers).
       if (pads.on && pads.source === 'keyboard' && simKey(e.code)) return;
       const k = e.key.toLowerCase();
@@ -140,6 +146,9 @@ export function Present() {
   );
 }
 
+/** Buzz in, judged: the spoken answer was right or wrong. */
+const judge = (g: HostGameState, right: boolean) => socket.emit('host:judge', { questionIndex: g.questionIndex, right }, () => {});
+
 function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
   const t = useT();
   const q = g.question;
@@ -192,14 +201,15 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
     const reveal = g.phase === 'reveal';
     return (
       <div className="present-question">
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={g} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
-        {g.phase === 'open' && g.closesAt && g.openedAt && <Countdown endsAt={g.closesAt} totalMs={g.closesAt - g.openedAt} pausedAt={g.pausedAt} />}
+        <QuestionCountdown g={g} />
         {g.phase !== 'intro' && (
           <>
             {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
-            <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ seed: g.playSeed, clock: g }} />
+            {/* Never what's right: the presenter's judge buttons carry no answer. */}
+            <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ ...livePlay(g), judge: { onJudge: (right) => judge(g, right), keys: true } }} />
             <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
           </>
         )}
@@ -251,15 +261,18 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
 
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
 function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
-  const prev = useRef<{ phase: string; q: number; award: number; players: number } | null>(null);
+  const prev = useRef<{ phase: string; q: number; award: number; players: number; buzz: number | null } | null>(null);
   const fanfare = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!g) return;
     const p = prev.current;
-    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount };
+    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount, buzz: g.buzz?.at ?? null };
     if (!p) return; // nothing plays for the state we arrive in
     if (g.phase === 'lobby' && g.playerCount > p.players) sfx.join();
+    // Buzz in: someone buzzed; a turn ended and the question goes on (it was wrong).
+    if (g.buzz && g.buzz.at !== p.buzz) sfx.buzz();
+    else if (!g.buzz && p.buzz !== null && g.phase === 'open' && p.q === g.questionIndex) sfx.wrong();
     if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
     if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
@@ -277,7 +290,8 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     return stopMusic;
   }, [lobby, audible]);
 
-  const ticking = g?.phase === 'open' && !g.paused ? g.closesAt : null;
+  // No ticks when the countdown is hidden (they'd give the time away) or stopped (a Buzz in turn).
+  const ticking = g?.phase === 'open' && !g.paused && g.question && !hidesClock(g.question.type) ? g.closesAt : null;
   useEffect(() => {
     if (!ticking) return;
     let last = Infinity;

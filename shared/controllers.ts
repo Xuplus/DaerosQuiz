@@ -4,7 +4,7 @@
 // what every button should light up as (the same model the master's `L` lines
 // carry, so the keyboard simulator shows exactly what the hardware will).
 import type { GamePhase } from './protocol';
-import { PAD_BUTTONS, padHelp, padKeys, padPress, type PadButton, type PublicQuestion } from './questionTypes';
+import { PAD_BUTTONS, boundPad, padContext, type PadButton, type PadContext, type PadLook, type PublicQuestion } from './questionTypes';
 import { WAGER_SHARES } from './scoring';
 
 export const MAX_SEATS = 6;
@@ -39,10 +39,20 @@ const on = (rgb: string, effect: LightEffect = 'solid'): Light => ({ rgb, effect
 /** What a seat can answer right now: the buttons' keys and what a press does. */
 export interface SeatPad {
   keys: string[];
-  press(picked: string[], button: PadButton): { picked: string[]; answer?: unknown };
+  /** `buzz`: the seat asks for the turn (Buzz in). */
+  press(picked: string[], button: PadButton): { picked: string[]; answer?: unknown; buzz?: true };
   /** How to answer, as an i18n key (null: one press does it). */
   help: string | null;
+  /** The type's own lights (mini games, turns); absent: lit from the keys. */
+  look?: (picked: string[], answered: boolean) => PadLook;
+  /** The answer to send now without a press (a mini game whose time is running out). */
+  due?: (picked: string[]) => unknown;
+  /** Lights and `due` change with the clock: the presenter page redraws the seats often. */
+  clocked?: boolean;
 }
+
+/** What the pad knows about the moment, besides the question (see PadContext). */
+export type SeatMoment = Omit<PadContext, 'q'>;
 
 /** The wager: buttons 1–4 = the stakes 0 / 25 / 50 / 100 %. */
 const wagerKeys = WAGER_SHARES.map(String);
@@ -53,11 +63,21 @@ const wagerPad: SeatPad = {
 };
 
 /** The pad for the current step of the game: betting, or an open question that fits the buttons. */
-export function seatPad(phase: GamePhase, question: PublicQuestion | null): SeatPad | null {
+export function seatPad(phase: GamePhase, question: PublicQuestion | null, moment?: Partial<SeatMoment>): SeatPad | null {
   if (phase === 'wager') return wagerPad;
   if (phase !== 'open' || !question) return null;
-  const keys = padKeys(question);
-  return keys ? { keys, help: padHelp(question), press: (picked, b) => padPress(question, picked, b)! } : null;
+  const pad = boundPad(question);
+  if (!pad) return null;
+  const ctx = padContext(question, moment);
+  const { look, due } = pad;
+  return {
+    keys: pad.keys,
+    help: pad.help,
+    press: (picked, b) => pad.press(picked, b, ctx),
+    ...(look ? { look: (picked: string[], answered: boolean) => look(picked, ctx, answered) } : {}),
+    ...(due ? { due: (picked: string[]) => due(picked, ctx) } : {}),
+    ...(pad.clocked ? { clocked: true } : {}),
+  };
 }
 
 export interface SeatState {
@@ -83,6 +103,11 @@ export function seatLights(s: SeatState): SeatLights {
   const pickedAt = (i: number) => !!s.pad && s.picked.includes(s.pad.keys[i]);
   if (!s.joined) return { big: on(WHITE, 'pulse'), small: small(() => OFF) };
   if (s.paused) return { big: on(colour), small: small(() => OFF) };
+  if (s.pad?.look && s.phase === 'open') {
+    const look = s.pad.look(s.picked, s.answered);
+    const big = look.big === 'go' ? on(WHITE, 'pulse') : look.big === 'seat' ? on(colour) : look.big === 'turn' ? on(colour, 'blink') : OFF;
+    return { big, small: small((i) => (look.small[i] === 'on' ? on(BUTTON_COLOURS[i]) : look.small[i] === 'white' ? on(WHITE) : OFF)) };
+  }
   if (s.pad && (s.phase === 'open' || s.phase === 'wager')) {
     const pad = s.pad;
     if (s.answered) return { big: on(colour, 'flash'), small: small((i) => (pickedAt(i) ? on(BUTTON_COLOURS[i]) : OFF)) };

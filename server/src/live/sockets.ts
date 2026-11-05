@@ -9,7 +9,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, findByClientId, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
+import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -204,6 +204,21 @@ export function registerLiveSockets(
         cb?.(manager.mutate(g, (now) => submitBet(g, p.id, req.questionIndex, req.share, now)));
       }, cb),
     );
+    socket.on('host:seatBuzz', (req, cb) =>
+      withHostGame((g) => {
+        const p = isSeat(req?.seat) ? seatPlayer(g, req.seat) : undefined;
+        if (!p) return cb?.({ ok: false, error: 'not_in_game' });
+        if (typeof req.questionIndex !== 'number') return cb?.({ ok: false, error: 'bad_request' });
+        cb?.(manager.mutate(g, (now) => buzzIn(g, p.id, req.questionIndex, now)));
+      }, cb),
+    );
+    socket.on('host:judge', (req, cb) =>
+      withHostGame((g) => {
+        if (typeof req?.questionIndex !== 'number' || typeof req.right !== 'boolean') return cb?.({ ok: false, error: 'bad_request' });
+        // A turn ending is urgent: every player's own view goes out with it.
+        cb?.(manager.mutate(g, (now) => judge(g, req.questionIndex, req.right, now)));
+      }, cb),
+    );
     socket.on('host:skip', (req, cb) =>
       withHostGame((g) => {
         if (!Array.isArray(req?.questions)) return cb?.({ ok: false, error: 'bad_request' });
@@ -279,6 +294,14 @@ export function registerLiveSockets(
       cb(r);
       const p = g.players.get(playerId);
       if (r.ok && p) manager.sendSelf(g, p);
+    });
+
+    socket.on('player:buzz', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const g = playerGame();
+      if (!g) return cb({ ok: false, error: 'not_in_game' });
+      if (typeof req?.questionIndex !== 'number') return cb({ ok: false, error: 'bad_request' });
+      cb(manager.mutate(g, (now) => buzzIn(g, socket.data.playerId!, req.questionIndex, now)));
     });
 
     socket.on('player:react', (req) => {

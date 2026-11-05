@@ -1,11 +1,16 @@
 import { z } from 'zod';
+import { buzzSchema, buzzType, type BuzzSolution, type BuzzSummary } from './buzz';
+import { cashoutSchema, cashoutType, type CashoutSolution, type CashoutSummary } from './cashout';
+import { clockSchema, clockType, type ClockSolution, type ClockSummary } from './clock';
+import { echoSchema, echoType, type EchoSolution, type EchoSummary } from './echo';
+import { oddSchema, oddType, type OddSolution } from './odd';
 import { catchSchema, catchType, type CatchSolution, type CatchSummary } from './catch';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
 import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion, RevealSettings } from './common';
 import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
 import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
-import type { PadButton, PadDef } from './pad';
+import { padContext, type PadButton, type PadContext, type PadDef, type PadLook, type PadResult } from './pad';
 import { orderSchema, orderType, type OrderSolution, type OrderSummary } from './order';
 import { pinSchema, pinType, type PinSolution, type PinSummary } from './pin';
 import { single, singleSchema } from './single';
@@ -26,23 +31,42 @@ export const QUESTION_TYPES = {
   match: matchType,
   pin: pinType,
   catch: catchType,
+  clock: clockType,
+  cashout: cashoutType,
+  odd: oddType,
+  echo: echoType,
+  buzz: buzzType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
 export const QUESTION_TYPE_IDS = Object.keys(QUESTION_TYPES) as QuestionType[];
 
-export const questionSchema = z.discriminatedUnion('type', [trueFalseSchema, singleSchema, multiSchema, numberSchema, orderSchema, matchSchema, pinSchema, catchSchema]);
+export const questionSchema = z.discriminatedUnion('type', [
+  trueFalseSchema,
+  singleSchema,
+  multiSchema,
+  numberSchema,
+  orderSchema,
+  matchSchema,
+  pinSchema,
+  catchSchema,
+  clockSchema,
+  cashoutSchema,
+  oddSchema,
+  echoSchema,
+  buzzSchema,
+]);
 export type Question = z.infer<typeof questionSchema>;
 
 /** A player's answer, of whichever type (boolean, option id(s), number, item ids, links, a point). */
 export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
 /** What's right: shown at the reveal (and to the host if they peek). */
-export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution;
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution | ClockSolution | CashoutSolution | OddSolution | EchoSolution | BuzzSolution;
 /** How the room answered: the reveal's chart, the report's breakdown. */
-export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary;
+export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary | ClockSummary | CashoutSummary | EchoSummary | BuzzSummary;
 
 /** What every type module provides (the optional parts only make sense for some). */
-interface TypeDef<Q, A> {
+export interface TypeDef<Q, A> {
   schemaVersion: number;
   answerSchema: z.ZodType<A>;
   playIssues(q: Q): PlayIssue[];
@@ -52,7 +76,8 @@ interface TypeDef<Q, A> {
   grade(q: Q, a: A): number;
   toPublic(q: Q): PublicQuestion;
   solution(q: Q): Solution;
-  summarize(q: Q, entries: AnswerEntry<A>[]): AnswerSummary;
+  /** `ctx` only in a live game, when the question closes (what the type keeps secret until then). */
+  summarize(q: Q, entries: AnswerEntry<A>[], ctx?: { seed: string }): AnswerSummary;
   /** The answer in words (CSV export). */
   describe(q: Q, a: A, labels: AnswerLabels): string;
   /** Apply `f` to every image ref inside the type's own part (options, items). */
@@ -81,14 +106,46 @@ interface TypeDef<Q, A> {
   settle?(q: Q, a: A, ctx: PlayContext): A | null;
   /** How a seat answers with a physical controller's buttons (absent: it can't). */
   pad?: PadDef<A>;
+  /**
+   * The answer is the moment it came: the engine passes its own time for it
+   * (`ms` since the question opened; Buzz in: when the player buzzed) and the
+   * type writes it in. Null if the answer can't be taken.
+   */
+  stamp?(q: Q, a: A, ms: number): A | null;
+  /**
+   * Answers stop this long after the question opens (ms; Cash out's crash),
+   * from the question's seed: a secret until the reveal.
+   */
+  cutoff?(q: Q, seed: string): number;
+  /**
+   * When the question closes, with everyone's answers known: each answer as
+   * kept, and its fraction (Odd one out scores from the room; Cash out writes its crash in).
+   */
+  close?(q: Q, answers: A[], ctx: { seed: string }): { answer: A; fraction: number }[];
+  /** The countdown would give the game away (Stop the clock, Cash out): screens don't show it. */
+  hidesClock?: true;
+  /**
+   * One player at a time answers, after buzzing (Buzz in): the engine hands
+   * out the turns, and the main clock stops during one.
+   */
+  turns?: {
+    /** How long a turn lasts (ms); null when the host judges it (no limit). */
+    turnMs(q: Q): number | null;
+    /** The turn's answer when the host judges it, or (right = false) when its time runs out. */
+    verdict(q: Q, ms: number, right: boolean): A;
+  };
+  /** Share of the question's points a wrong answer costs. */
+  penalty?(q: Q): number;
 }
 
-/** What a live game knows about a question being played (for `settle`). */
+/** What a live game knows about a question being played (for `settle` and `stamp`). */
 export interface PlayContext {
-  /** This question's seed in this game (sent to players when it opens). */
+  /** This question's seed in this game (sent to players when it opens, for mini games). */
   seed: string;
   /** The most game ticks that can have been played by now. */
   maxTicks: number;
+  /** The answer's time on the server's clock: ms since the question opened (Buzz in: when the player buzzed). */
+  elapsedMs: number;
 }
 
 // The modules are typed per question type; these dispatchers narrow once
@@ -110,8 +167,9 @@ export function acceptAnswer(q: Question, answer: unknown, ctx?: PlayContext): {
   const d = def(q.type);
   const parsed = d.answerSchema.safeParse(answer);
   if (!parsed.success) return null;
-  // Answers sent in a live game are settled (mini games); stored ones already were.
-  const settled = d.settle && ctx ? d.settle(q, parsed.data, ctx) : parsed.data;
+  // Answers sent in a live game are settled (mini games) and stamped (timed presses); stored ones already were.
+  let settled: unknown = d.settle && ctx ? d.settle(q, parsed.data, ctx) : parsed.data;
+  if (settled !== null && d.stamp && ctx) settled = d.stamp(q, settled, ctx.elapsedMs);
   if (settled === null) return null;
   const ok = d.accept(q, settled);
   return ok === null ? null : { answer: ok as Answer };
@@ -148,6 +206,41 @@ export function isPlayed(type: string): boolean {
   return type in QUESTION_TYPES && !!def(type as QuestionType).settle;
 }
 
+/** Whether screens hide the countdown for this type (Stop the clock, Cash out). */
+export function hidesClock(type: string): boolean {
+  return type in QUESTION_TYPES && def(type as QuestionType).hidesClock === true;
+}
+
+/** Whether players take turns after buzzing (Buzz in). */
+export function isBuzzer(type: string): boolean {
+  return type in QUESTION_TYPES && !!def(type as QuestionType).turns;
+}
+
+/** A buzzer question's turns (see `TypeDef.turns`), or null. */
+export function turnsOf(q: Question): { turnMs: number | null; verdict(ms: number, right: boolean): Answer } | null {
+  const t = def(q.type).turns;
+  return t ? { turnMs: t.turnMs(q), verdict: (ms, right) => t.verdict(q, ms, right) as Answer } : null;
+}
+
+/** When answers stop on this question in a game with this seed (ms after opening), or null for the time limit. */
+export function cutoffOf(q: Question, seed: string): number | null {
+  return def(q.type).cutoff?.(q, seed) ?? null;
+}
+
+/**
+ * The answers once the question closes (same order), for types that decide
+ * then (Odd one out, Cash out); null for the others, whose answers stand.
+ */
+export function closeAnswers(q: Question, answers: unknown[], seed: string): { answer: Answer; fraction: number }[] | null {
+  const d = def(q.type);
+  return d.close ? (d.close(q, answers, { seed }) as { answer: Answer; fraction: number }[]) : null;
+}
+
+/** Share of the points a wrong answer costs (0 for most types). */
+export function penaltyOf(q: Question): number {
+  return def(q.type).penalty?.(q) ?? 0;
+}
+
 /** Whether the type's image is its answer area (Pin on image). */
 export function ownsImage(type: string): boolean {
   return type in QUESTION_TYPES && def(type as QuestionType).ownsImage === true;
@@ -165,16 +258,41 @@ export function padKeys(p: PublicQuestion): string[] | null {
   return padOf(p.type)?.keys(p) ?? null;
 }
 
-/** A controller press on this question: the seat's new picks, and its answer once complete. Null if it can't be played with buttons. */
-export function padPress(p: PublicQuestion, picked: string[], button: PadButton): { picked: string[]; answer?: unknown } | null {
+/** A question's pad, bound to its keys: what the presenter page drives each seat with. Null if it can't be played with buttons. */
+export interface BoundPad {
+  keys: string[];
+  /** How to answer, when one press isn't enough (an i18n key). */
+  help: string | null;
+  press(picked: string[], button: PadButton, ctx: PadContext): PadResult<unknown>;
+  look: ((picked: string[], ctx: PadContext, answered: boolean) => PadLook) | null;
+  due: ((picked: string[], ctx: PadContext) => unknown) | null;
+  clocked: boolean;
+}
+
+export function boundPad(p: PublicQuestion): BoundPad | null {
   const pad = padOf(p.type);
   const keys = pad?.keys(p);
-  return pad && keys ? pad.press(keys, picked, button) : null;
+  if (!pad || !keys) return null;
+  const look = pad.look;
+  const due = pad.due;
+  return {
+    keys,
+    help: typeof pad.help === 'function' ? pad.help(p) : (pad.help ?? null),
+    press: (picked, button, ctx) => pad.press(keys, picked, button, ctx),
+    look: look ? (picked, ctx, answered) => look(keys, picked, ctx, answered) : null,
+    due: due ? (picked, ctx) => due(keys, picked, ctx) : null,
+    clocked: pad.clocked === true,
+  };
+}
+
+/** A controller press on this question: the seat's new picks, and its answer once complete. Null if it can't be played with buttons. */
+export function padPress(p: PublicQuestion, picked: string[], button: PadButton, ctx: PadContext = padContext(p)): PadResult<unknown> | null {
+  return boundPad(p)?.press(picked, button, ctx) ?? null;
 }
 
 /** How to answer this question with the buttons, when one press isn't enough (an i18n key). */
 export function padHelp(p: PublicQuestion): string | null {
-  return padOf(p.type)?.help ?? null;
+  return boundPad(p)?.help ?? null;
 }
 
 /** Whether the question can be answered with a controller's buttons. */
@@ -186,10 +304,17 @@ export function solutionOf(q: Question): Solution {
   return def(q.type).solution(q);
 }
 
-/** Sum up the answers to a question. Entries whose answer doesn't fit are left out. */
-export function summarizeAnswers(q: Question, entries: AnswerEntry<unknown>[]): AnswerSummary {
+/**
+ * Sum up the answers to a question. Entries whose answer doesn't fit are left
+ * out. `ctx` only when a live question closes (Cash out shows its crash then).
+ */
+export function summarizeAnswers(q: Question, entries: AnswerEntry<unknown>[], ctx?: { seed: string }): AnswerSummary {
   const d = def(q.type);
-  return d.summarize(q, entries.filter((e) => d.answerSchema.safeParse(e.answer).success));
+  return d.summarize(
+    q,
+    entries.filter((e) => d.answerSchema.safeParse(e.answer).success),
+    ctx,
+  );
 }
 
 export function describeAnswer(q: Question, answer: unknown, labels: AnswerLabels): string {
@@ -239,7 +364,7 @@ export function schemaVersion(type: QuestionType): number {
 }
 
 export * from './common';
-export { PAD_BUTTONS, pickOnePad, type PadButton, type PadDef } from './pad';
+export { PAD_BUTTONS, padContext, pickOnePad, type PadButton, type PadContext, type PadDef, type PadLook, type PadResult } from './pad';
 export type { ChoiceSolution, ChoiceSummary } from './choice';
 export type { TrueFalseQuestion } from './trueFalse';
 export type { SingleQuestion } from './single';
@@ -249,3 +374,8 @@ export { MAX_ITEMS, MIN_ITEMS, type OrderItem, type OrderQuestion, type OrderSol
 export { MAX_PAIRS, MIN_PAIRS, type MatchPair, type MatchQuestion, type MatchSide, type MatchSolution, type MatchSummary } from './match';
 export { BEST_CATCHERS, catchAnswerSchema, type CatchAnswer, type CatchQuestion, type CatchSolution, type CatchSummary, type PublicCatch } from './catch';
 export { pinDistance, type PinQuestion, type PinSolution, type PinSummary } from './pin';
+export { CLOCK_EXACT_MS, CLOCK_LIMITS, type ClockAnswer, type ClockQuestion, type ClockSolution, type ClockSummary, type PublicClock } from './clock';
+export { CRASH_FROM, CRASH_TO, potShare, type CashoutAnswer, type CashoutQuestion, type CashoutSolution, type CashoutSummary } from './cashout';
+export { oddShare, oddWinners, type OddQuestion, type OddSolution } from './odd';
+export { type EchoAnswer, type EchoQuestion, type EchoSolution, type EchoSummary, type PublicEcho } from './echo';
+export { BUZZ_ANSWER_MAX, BUZZ_ANSWER_SECS, BUZZ_PENALTIES, buzzPick, type BuzzAnswer, type BuzzQuestion, type BuzzSolution, type BuzzSummary, type PublicBuzz } from './buzz';
