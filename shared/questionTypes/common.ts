@@ -52,6 +52,8 @@ export const revealSchema = z.object({
   effect: z.enum(REVEAL_EFFECTS),
   /** Share of the answer time after which the picture is fully visible. */
   until: within('until'),
+  /** Stay at the starting level the whole question (clear only at the reveal); `until` is then unused. Not on blocks (see `revealHolds`). */
+  hold: z.boolean().optional(),
   /** Pixelate: pixels across at the start. */
   pixels: within('pixels').int(),
   /** Zoom: magnification at the start. */

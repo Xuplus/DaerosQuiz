@@ -6,7 +6,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 export interface HelloRequest {
   protocol: number;

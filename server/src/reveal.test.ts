@@ -26,6 +26,7 @@ import {
   gridRows,
   pixelRows,
   pixelsAt,
+  revealHolds,
   revealProgress,
   spotlightAt,
   spotlightFull,
@@ -139,6 +140,30 @@ test('progress follows the server clock: hidden in the intro, frozen while pause
   setPaused(g, false, 60_000);
   assert.equal(at(60_000), 0.25);
   assert.equal(at(64_000), 0.5);
+});
+
+test('a held reveal stays at its starting level the whole question and clears at the reveal', () => {
+  const clock = { phase: 'open', openedAt: 10_000, closesAt: 30_000, pausedAt: null };
+  assert.equal(revealProgress({ ...clock, phase: 'intro' }, 0.8, 50_000, true), 0);
+  for (const now of [10_000, 18_000, 26_000, 99_000]) assert.equal(revealProgress(clock, 0.8, now, true), 0, `still hidden at ${now}`);
+  assert.equal(revealProgress({ ...clock, pausedAt: 14_000 }, 0.8, 25_000, true), 0);
+  assert.equal(revealProgress({ ...clock, phase: 'reveal' }, 0.8, 0, true), 1, 'clear with the answer');
+
+  assert.equal(revealHolds(reveal({ effect: 'pixelate', hold: true })), true);
+  assert.equal(revealHolds(reveal({ effect: 'pixelate' })), false, 'off unless asked for');
+  assert.equal(revealHolds(reveal({ effect: 'blocks', hold: true })), false, 'blocks would stay all black: they always clear up');
+  for (const effect of ['pixelate', 'zoom', 'blur', 'spotlight', 'tiles'] as const) assert.equal(revealHolds(reveal({ effect, hold: true })), true, effect);
+
+  // Optional: older settings still load; the flag must be a boolean; it reaches phones with the rest of the setting.
+  assert.ok(revealSchema.safeParse(defaultReveal()).success);
+  assert.ok(revealSchema.safeParse(reveal({ hold: true })).success);
+  assert.ok(!revealSchema.safeParse({ ...reveal(), hold: 'yes' }).success);
+  const held = who({ reveal: reveal({ effect: 'blur', hold: true }) });
+  assert.equal(toPublicQuestion(held).reveal?.hold, true);
+  const g = game([held], 0);
+  assert.ok(start(g, 0).ok);
+  const back = fromSnapshot(JSON.parse(JSON.stringify(toSnapshot(g))))!;
+  assert.equal(publicView(back, 1000).question!.reveal?.hold, true, 'survives a restart');
 });
 
 test('effects: every one starts hidden and ends clear, changing steadily in between', () => {

@@ -1,4 +1,4 @@
-import { seededShuffle, type Point, type RevealPattern, type RevealSettings } from './questionTypes/common';
+import { seededShuffle, type Point, type RevealEffect, type RevealPattern, type RevealSettings } from './questionTypes/common';
 
 // Picture reveal: how far the picture has cleared up, and what each effect
 // draws at a given progress (0 = fully hidden, 1 = clear). Pure maths, so the
@@ -17,13 +17,20 @@ export interface RevealClock {
   pausedAt: number | null;
 }
 
+/** Effects that can stay at their starting level (blocks would stay all black). */
+export const HOLDABLE_EFFECTS: readonly RevealEffect[] = ['pixelate', 'zoom', 'blur', 'spotlight', 'tiles'];
+/** Whether this reveal stays at its starting level until the answer is shown, instead of clearing up. */
+export const revealHolds = (r: Pick<RevealSettings, 'effect' | 'hold'>) => r.hold === true && HOLDABLE_EFFECTS.includes(r.effect);
+
 /**
  * Progress 0–1 at server time `now`: hidden during the intro, clearing up while
  * the question is open (frozen while paused), clear from `until` × the answer time on.
+ * With `hold` it stays at 0 while open and only clears at the reveal.
  */
-export function revealProgress(g: RevealClock, until: number, now: number): number {
+export function revealProgress(g: RevealClock, until: number, now: number, hold = false): number {
   if (g.phase === 'intro' || g.phase === 'wager') return 0;
   if (g.phase !== 'open' || g.openedAt === null || g.closesAt === null) return 1;
+  if (hold) return 0;
   const total = g.closesAt - g.openedAt;
   if (total <= 0) return 1;
   const at = g.pausedAt ?? now;

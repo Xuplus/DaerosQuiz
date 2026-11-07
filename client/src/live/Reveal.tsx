@@ -7,6 +7,7 @@ import {
   gridRows,
   pixelRows,
   pixelsAt,
+  revealHolds,
   revealProgress,
   spotlightAt,
   tileLayout,
@@ -24,9 +25,9 @@ import { serverNow } from '../socket';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Progress of a live question's reveal, following the server clock (in steps of a second for reduced motion). */
-export function useRevealProgress(clock: RevealClock, until: number, clear: boolean): number {
+export function useRevealProgress(clock: RevealClock, until: number, clear: boolean, hold = false): number {
   const [now, setNow] = useState(serverNow);
-  const running = !clear && clock.phase === 'open' && clock.pausedAt === null;
+  const running = !clear && !hold && clock.phase === 'open' && clock.pausedAt === null;
   useEffect(() => {
     if (!running) return;
     setNow(serverNow());
@@ -42,12 +43,12 @@ export function useRevealProgress(clock: RevealClock, until: number, clear: bool
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [running]);
-  return clear ? 1 : revealProgress(clock, until, now);
+  return clear ? 1 : revealProgress(clock, until, now, hold);
 }
 
-/** A live question's picture: hidden during the intro, clearing up while open, clear at the reveal (or on `clear`). */
+/** A live question's picture: hidden during the intro, clearing up while open (or held at its start), clear at the reveal (or on `clear`). */
 export function LiveReveal({ image, reveal, clock, clear = false }: { image: string; reveal: RevealSettings; clock: RevealClock; clear?: boolean }) {
-  const progress = useRevealProgress(clock, reveal.until, clear);
+  const progress = useRevealProgress(clock, reveal.until, clear, revealHolds(reveal));
   return <RevealImage image={image} reveal={reveal} progress={progress} />;
 }
 

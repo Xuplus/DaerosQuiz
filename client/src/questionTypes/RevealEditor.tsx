@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { REVEAL_EFFECTS, REVEAL_LIMITS, REVEAL_PATTERNS, defaultReveal, type RevealEffect, type RevealSettings } from '../../../shared/questionTypes';
+import { HOLDABLE_EFFECTS, revealHolds } from '../../../shared/reveal';
 import { useT } from '../i18n';
 import { RevealImage } from '../live/Reveal';
 
@@ -78,7 +79,10 @@ export function RevealEditor({
   }
 
   const set = (patch: Partial<RevealSettings>) => onChange({ ...reveal, ...patch });
-  const progress = Math.min(1, at / (timeLimitSec * reveal.until));
+  const held = revealHolds(reveal);
+  // Held: the level the whole question shows ("Stays at…" instead of "Starts at…").
+  const lvl = (key: string) => (held ? `${key}_hold` : key);
+  const progress = held ? 0 : Math.min(1, at / (timeLimitSec * reveal.until));
   const focused = FOCUSED.includes(reveal.effect);
   const range = (k: keyof typeof REVEAL_LIMITS, value: number, step: number, scale = 1, onSet?: (n: number) => void) => (
     <input
@@ -119,18 +123,24 @@ export function RevealEditor({
           </button>
         ))}
       </div>
-      <p className="hint">{t(`reveal_${reveal.effect}_hint`)}</p>
+      <p className="hint">{t(held ? `reveal_${reveal.effect}_hold_hint` : `reveal_${reveal.effect}_hint`)}</p>
+      {HOLDABLE_EFFECTS.includes(reveal.effect) && (
+        <label className="check">
+          <input type="checkbox" checked={held} onChange={(e) => set({ hold: e.target.checked })} />
+          {t('reveal_hold')}
+        </label>
+      )}
 
       <div className="field-row">
         {reveal.effect === 'pixelate' && (
           <label>
-            {t('reveal_pixels', { n: reveal.pixels })}
+            {t(lvl('reveal_pixels'), { n: reveal.pixels })}
             {range('pixels', reveal.pixels, 1)}
           </label>
         )}
         {reveal.effect === 'zoom' && (
           <label>
-            {t('reveal_zoom_n', { n: reveal.zoom })}
+            {t(lvl('reveal_zoom_n'), { n: reveal.zoom })}
             <input
               type="range"
               min={LOG_ZOOM.min}
@@ -156,29 +166,31 @@ export function RevealEditor({
               {t('reveal_tiles_n', { n: reveal.tiles })}
               {range('tiles', reveal.tiles, 1)}
             </label>
-            {patternSelect}
+            {!held && patternSelect}
           </>
         )}
         {reveal.effect === 'blur' && (
           <label>
-            {t('reveal_blur_n', { n: Math.round(reveal.blur * 1000) / 10 })}
+            {t(lvl('reveal_blur_n'), { n: Math.round(reveal.blur * 1000) / 10 })}
             {range('blur', reveal.blur, 0.5, 100)}
           </label>
         )}
         {reveal.effect === 'spotlight' && (
           <label>
-            {t('reveal_radius', { n: Math.round(reveal.radius * 100) })}
+            {t(lvl('reveal_radius'), { n: Math.round(reveal.radius * 100) })}
             {range('radius', reveal.radius, 1, 100)}
           </label>
         )}
-        <label>
-          {t('reveal_until', { n: Math.round(reveal.until * 100), s: Math.round(reveal.until * timeLimitSec) })}
-          {range('until', reveal.until, 5, 100)}
-        </label>
+        {!held && (
+          <label>
+            {t('reveal_until', { n: Math.round(reveal.until * 100), s: Math.round(reveal.until * timeLimitSec) })}
+            {range('until', reveal.until, 5, 100)}
+          </label>
+        )}
       </div>
 
       <div className="reveal-editor-preview">
-        {focused && <p className="hint">{t('reveal_focus_hint')}</p>}
+        {focused && <p className="hint">{t(lvl('reveal_focus_hint'))}</p>}
         <RevealImage
           image={image}
           reveal={reveal}
@@ -186,31 +198,33 @@ export function RevealEditor({
           onPick={focused ? (focus) => set({ focus }) : undefined}
           marker={focused ? reveal.focus : null}
         />
-        <div className="reveal-preview">
-          <button
-            type="button"
-            className="small"
-            onClick={() => {
-              if (!playing && at >= timeLimitSec) setAt(0);
-              setPlaying(!playing);
-            }}
-          >
-            {playing ? `⏸ ${t('reveal_pause')}` : `▶ ${t('reveal_play')}`}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={timeLimitSec}
-            step={0.1}
-            value={at}
-            aria-label={t('reveal_preview')}
-            onChange={(e) => {
-              setPlaying(false);
-              setAt(Number(e.target.value));
-            }}
-          />
-          <span className="hint">{t('reveal_at', { s: Math.round(at), total: timeLimitSec })}</span>
-        </div>
+        {!held && (
+          <div className="reveal-preview">
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                if (!playing && at >= timeLimitSec) setAt(0);
+                setPlaying(!playing);
+              }}
+            >
+              {playing ? `⏸ ${t('reveal_pause')}` : `▶ ${t('reveal_play')}`}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={timeLimitSec}
+              step={0.1}
+              value={at}
+              aria-label={t('reveal_preview')}
+              onChange={(e) => {
+                setPlaying(false);
+                setAt(Number(e.target.value));
+              }}
+            />
+            <span className="hint">{t('reveal_at', { s: Math.round(at), total: timeLimitSec })}</span>
+          </div>
+        )}
       </div>
     </fieldset>
   );
