@@ -5,7 +5,7 @@ import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useT } from '../i18n';
-import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
@@ -259,6 +259,8 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       )}
       {/* A picture reveal: the whole picture, clear. */}
       {q?.reveal && q.image && <img className="live-image" src={mediaUrl(q.image)} alt="" />}
+      {/* A covered picture: the cover comes off. */}
+      {q?.cover && <QuestionImage q={q} />}
       {/* A mini game has no right answer to show: just how mine went. */}
       {q && showsCorrect(q) && <p className="hint">{t('live_correct_was')}</p>}
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}

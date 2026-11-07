@@ -699,6 +699,37 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .reveal-preview { display: flex; align-items: center; gap: 10px; }
 .reveal-preview input { flex: 1; }
 
+/* Image cover: the editor (questionTypes/CoverEditor.tsx) and the reveal, where the cover is wiped off (live/components.tsx) */
+.cover-tools, .cover-shapes, .cover-stickers, .cover-colors, .cover-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cover-tools button, .cover-shapes button { font-size: 13px; }
+.cover-tools button.active, .cover-shapes button.active { background: var(--accent); color: var(--bg); font-weight: 700; }
+.cover-options { display: flex; flex-direction: column; gap: 8px; }
+.cover-colors button { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.cover-colors button.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.cover-colors input[type='color'] { width: 34px; height: 30px; padding: 0 2px; }
+.cover-stickers button { font-size: 22px; line-height: 1; padding: 4px 6px; }
+.cover-stickers button.active { background: var(--accent); }
+.cover-stage { border-radius: 10px; outline-offset: 3px; }
+.cover-canvas { position: relative; width: 100%; max-width: calc(46vh * var(--aspect, 1.5)); margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cover-canvas canvas { display: block; width: 100%; height: auto; border-radius: 10px; }
+.cover-canvas.tool-move { cursor: move; }
+.cover-canvas:not(.tool-move) { cursor: crosshair; }
+.cover-sel { position: absolute; pointer-events: none; outline: 2px dashed #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.cover-handle {
+  position: absolute; right: -9px; bottom: -9px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 4px #000;
+}
+.cover-status { margin-left: auto; }
+.uncover { position: relative; display: inline-block; max-width: 100%; line-height: 0; vertical-align: top; }
+.uncover > .live-image { display: block; }
+.uncover-cover {
+  position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px; pointer-events: none;
+  clip-path: inset(0 0 0 100%); animation: uncover 1.6s ease-in-out;
+}
+/* Until the picture has loaded the cover stays on (phones only get the picture at the reveal). */
+.uncover:not(.loaded) .uncover-cover { clip-path: none; animation: none; }
+@keyframes uncover { 0%, 30% { clip-path: inset(0 0 0 0); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

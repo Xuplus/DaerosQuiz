@@ -49,6 +49,7 @@ import { CatchField } from '../live/Catch';
 import type { FeatureGate } from '../features';
 import { ImagePicker } from '../ImagePicker';
 import { PinCanvas } from '../live/Pin';
+import { CoverEditor } from './CoverEditor';
 import { RevealEditor } from './RevealEditor';
 import { useT } from '../i18n';
 import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, blankPair, convertQuestion, listOf } from './index';
@@ -134,10 +135,26 @@ export function QuestionEditor({
         onChange={(e) => set('prompt', e.target.value)}
       />
       <ImagePicker value={q.image} onChange={(ref) => set('image', ref)} />
+      {/* Picture reveal and cover: one or the other (turning one on turns the other off; each remembers its settings). */}
       {q.image && !ownsImage(q.type) && usable('reveal', !!q.reveal) && (
-        <RevealEditor image={q.image} reveal={q.reveal} timeLimitSec={q.timeLimitSec} preview={gate.state('reveal') !== 'on'} onChange={(r) => set('reveal', r)} />
+        <RevealEditor
+          image={q.image}
+          reveal={q.reveal}
+          timeLimitSec={q.timeLimitSec}
+          preview={gate.state('reveal') !== 'on'}
+          onChange={(r) => onChange({ ...q, reveal: r, ...(r && q.cover ? { cover: null } : {}) })}
+        />
       )}
       {q.image && !ownsImage(q.type) && offNote('reveal', t('feature_reveal'), !!q.reveal)}
+      {q.image && !ownsImage(q.type) && usable('cover', !!q.cover) && (
+        <CoverEditor
+          image={q.image}
+          cover={q.cover}
+          preview={gate.state('cover') !== 'on'}
+          onChange={(c) => onChange({ ...q, cover: c, ...(c && q.reveal ? { reveal: null } : {}) })}
+        />
+      )}
+      {q.image && !ownsImage(q.type) && offNote('cover', t('feature_cover'), !!q.cover)}
 
       <TypeEditor q={q} onChange={onChange} />
 

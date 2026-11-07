@@ -6,7 +6,7 @@ import { echoSchema, echoType, type EchoSolution, type EchoSummary } from './ech
 import { oddSchema, oddType, type OddSolution } from './odd';
 import { catchSchema, catchType, type CatchSolution, type CatchSummary } from './catch';
 import type { ChoiceSolution, ChoiceSummary } from './choice';
-import type { AnswerEntry, AnswerLabels, PlayIssue, PublicQuestion, RevealSettings } from './common';
+import type { AnswerEntry, AnswerLabels, Cover, PlayIssue, PublicQuestion, RevealSettings } from './common';
 import { matchSchema, matchType, type MatchSolution, type MatchSummary } from './match';
 import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
@@ -156,7 +156,15 @@ const _check: { [K in QuestionType]: TypeDef<Extract<Question, { type: K }>, z.i
 void _check;
 
 export function playIssues(q: Question): PlayIssue[] {
-  return def(q.type).playIssues(q);
+  return [...def(q.type).playIssues(q), ...coverIssues(q)];
+}
+
+/** A cover with nothing on it, or whose covered copy isn't uploaded yet (or was made for another picture), can't be played. */
+function coverIssues(q: Question): PlayIssue[] {
+  const cover = coverOf(q);
+  if (!cover) return [];
+  if (!cover.layers.length) return [{ code: 'cover_empty' }];
+  return coverReady(q, cover) ? [] : [{ code: 'cover_unsaved' }];
 }
 
 /**
@@ -183,10 +191,18 @@ export function grade(q: Question, answer: unknown): number {
 
 /**
  * The player-safe view of a question (no correct answers). With a picture
- * reveal it carries the image and the reveal; every screen draws it through LiveReveal.
+ * reveal it carries the image and the reveal; every screen draws it through
+ * LiveReveal. With a cover, `image` is the covered copy until `revealed`
+ * (no picture at all if that copy isn't ready), the picture itself after.
  */
-export function toPublicQuestion(q: Question): PublicQuestion {
+export function toPublicQuestion(q: Question, revealed = false): PublicQuestion {
   const pub = def(q.type).toPublic(q);
+  const cover = coverOf(q);
+  if (cover) {
+    const copy = coverReady(q, cover) ? cover.image : null;
+    if (!revealed) return copy ? { ...pub, image: copy, cover: copy } : { ...pub, image: null };
+    return copy ? { ...pub, cover: copy } : pub;
+  }
   const reveal = revealOf(q);
   return reveal ? { ...pub, reveal } : pub;
 }
@@ -246,9 +262,19 @@ export function ownsImage(type: string): boolean {
   return type in QUESTION_TYPES && def(type as QuestionType).ownsImage === true;
 }
 
-/** The question's picture reveal, if it has one that applies (an image, and a type that doesn't answer on it). */
+/** The question's picture reveal, if it has one that applies (an image, a type that doesn't answer on it, and no cover). */
 export function revealOf(q: Question): RevealSettings | null {
-  return q.image && q.reveal && !ownsImage(q.type) ? q.reveal : null;
+  return q.image && q.reveal && !ownsImage(q.type) && !coverOf(q) ? q.reveal : null;
+}
+
+/** The question's image cover, if it has one that applies (an image, and a type that doesn't answer on it). */
+export function coverOf(q: Question): Cover | null {
+  return q.image && q.cover && !ownsImage(q.type) ? q.cover : null;
+}
+
+/** Whether the cover's flattened copy is uploaded and was made from the question's current picture. */
+export function coverReady(q: Question, cover: Cover): cover is Cover & { image: string } {
+  return cover.image !== null && cover.of === q.image && cover.layers.length > 0;
 }
 
 const padOf = (type: string) => (type in QUESTION_TYPES ? def(type as QuestionType).pad : undefined);
@@ -347,6 +373,7 @@ export function legacyAnswer(q: Question, keys: string[]): unknown {
 /** Every image ref in a question: its own and its options' / items'. */
 export function imagesOf(q: Question): string[] {
   const refs: string[] = q.image ? [q.image] : [];
+  if (q.cover?.image) refs.push(q.cover.image);
   def(q.type).mapImages(q, (ref) => {
     if (ref) refs.push(ref);
     return ref;
@@ -356,7 +383,10 @@ export function imagesOf(q: Question): string[] {
 
 /** The question with `f` applied to each image ref (null removes it). */
 export function mapImages(q: Question, f: (ref: string | null) => string | null): Question {
-  return def(q.type).mapImages({ ...q, image: f(q.image) }, f);
+  const out = { ...q, image: f(q.image) };
+  // The cover's copy and the picture it was drawn on: a dropped one makes the cover unplayable (`cover_unsaved`), never shown uncovered.
+  if (q.cover) out.cover = { ...q.cover, image: q.cover.image ? f(q.cover.image) : null, of: q.cover.of ? f(q.cover.of) : null };
+  return def(q.type).mapImages(out, f);
 }
 
 export function schemaVersion(type: QuestionType): number {

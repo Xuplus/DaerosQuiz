@@ -230,7 +230,14 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
     return (
       <div>
         {/* Covered like on the big screen (this one may be projected); peeking shows it. */}
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={headerShowsImage(q)} clock={questionClock(g)} clear={peek} />
+        <QuestionHeader
+          q={peek && g.peekImage ? { ...q, image: g.peekImage, cover: undefined } : q}
+          index={g.questionIndex}
+          count={g.questionCount}
+          image={headerShowsImage(q)}
+          clock={questionClock(g)}
+          clear={peek}
+        />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         <QuestionCountdown g={g} />

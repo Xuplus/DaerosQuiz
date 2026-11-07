@@ -6,7 +6,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 export interface HelloRequest {
   protocol: number;
@@ -198,6 +198,8 @@ export interface HostGameState extends PublicGameState {
   liveSummary: AnswerSummary | null;
   /** What's right on the current question (host only: never render before REVEAL on a shared screen). */
   solution: Solution | null;
+  /** The picture under an image cover before the reveal (host only, for peeking: never render it on a shared screen). */
+  peekImage: string | null;
   /** Player cap for this game. */
   maxPlayers: number;
   /** Host switch for emoji reactions (on by default). */

@@ -45,6 +45,11 @@ export async function uploadImage(file: File): Promise<MediaUploadResponse> {
   } catch {
     return { ok: false, error: 'unsupported_media' };
   }
+  return uploadBlob(blob);
+}
+
+/** Upload an image already made in the browser (e.g. a covered copy). */
+export async function uploadBlob(blob: Blob): Promise<MediaUploadResponse> {
   if (blob.size > MAX_GIF_BYTES) return { ok: false, error: 'too_large' };
   try {
     const res = await fetch(`${import.meta.env.BASE_URL}api/media`, {

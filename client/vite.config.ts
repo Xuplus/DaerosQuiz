@@ -17,6 +17,8 @@ export default defineConfig({
     // origin, exactly like production — session cookies just work.
     proxy: {
       '/api': 'http://localhost:3002',
+      // Uploaded images (same origin, so the cover editor can read them back from a canvas).
+      '/media': 'http://localhost:3002',
       '/socket.io': { target: 'http://localhost:3002', ws: true },
     },
   },

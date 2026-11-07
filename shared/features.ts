@@ -1,4 +1,4 @@
-import { QUESTION_TYPE_IDS, isPreviewType, revealOf, type Question, type QuestionType } from './questionTypes';
+import { QUESTION_TYPE_IDS, coverOf, isPreviewType, revealOf, type Question, type QuestionType } from './questionTypes';
 import { isWager } from './questionTypes/common';
 
 // Features an admin can hold back: every question type plus the optional
@@ -15,7 +15,7 @@ import { isWager } from './questionTypes/common';
 export const FEATURE_ACCESS = ['everyone', 'admins'] as const;
 export type FeatureAccess = (typeof FEATURE_ACCESS)[number];
 
-export type FeatureId = `type.${QuestionType}` | 'reveal' | 'wager';
+export type FeatureId = `type.${QuestionType}` | 'reveal' | 'cover' | 'wager';
 
 export interface Feature {
   id: FeatureId;
@@ -29,6 +29,7 @@ export const typeFeature = (type: QuestionType): FeatureId => `type.${type}`;
 export const FEATURES: readonly Feature[] = [
   ...QUESTION_TYPE_IDS.map((type): Feature => ({ id: typeFeature(type), type, default: isPreviewType(type) ? 'admins' : 'everyone' })),
   { id: 'reveal', default: 'everyone' },
+  { id: 'cover', default: 'everyone' },
   { id: 'wager', default: 'everyone' },
 ];
 
@@ -50,6 +51,7 @@ export function adminOnlyFeatures(stored: Record<string, FeatureAccess>): Featur
 export function featuresOf(q: Question): FeatureId[] {
   const out: FeatureId[] = [typeFeature(q.type)];
   if (revealOf(q)) out.push('reveal');
+  if (coverOf(q)) out.push('cover');
   if (isWager(q)) out.push('wager');
   return out;
 }

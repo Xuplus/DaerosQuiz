@@ -15,7 +15,8 @@ const SHOWS_WAGER = new Set(['wager', 'intro', 'open', 'reveal']);
 
 export function publicView(g: LiveGame, now: number, ranked = rankings(g)): PublicGameState {
   const q = currentQuestion(g);
-  let question = q && SHOWS_QUESTION.has(g.phase) ? toPublicQuestion(q) : null;
+  // A covered picture: only the covered copy until the reveal.
+  let question = q && SHOWS_QUESTION.has(g.phase) ? toPublicQuestion(q, g.phase === 'reveal') : null;
   // During the read-only intro, players see the question but not the answers.
   if (question && g.phase === 'intro') question = { ...question, options: undefined, match: undefined };
   return {
@@ -93,10 +94,14 @@ function board(g: LiveGame, ranked: LivePlayer[]): LeaderboardEntry[] {
 export function hostView(g: LiveGame, now: number): HostGameState {
   const ranked = rankings(g);
   const q = currentQuestion(g);
+  const revealed = g.reveal !== null && (g.phase === 'reveal' || g.phase === 'leaderboard');
+  const question = q && (SHOWS_QUESTION.has(g.phase) || g.phase === 'leaderboard') ? toPublicQuestion(q, revealed) : null;
   return {
     ...publicView(g, now, ranked),
     // The host sees answer options even during the intro.
-    question: q && (SHOWS_QUESTION.has(g.phase) || g.phase === 'leaderboard') ? toPublicQuestion(q) : null,
+    question,
+    // Under a cover: the picture, for the host's own peek (the presenter never shows it before the reveal).
+    peekImage: q && question?.cover && !revealed ? q.image : null,
     leaderboard: g.phase === 'lobby' ? null : board(g, ranked),
     quizId: g.quizId,
     players: (g.phase === 'lobby' ? [...g.players.values()] : ranked).map((p) => ({

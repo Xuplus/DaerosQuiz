@@ -153,7 +153,8 @@ export function resultsRepo(db: DB) {
           points: q.points,
           timeLimitSec: q.timeLimitSec,
           played: index < game.questionsPlayed,
-          question: toPublicQuestion(q),
+          // The game is over: a covered picture shows uncovered.
+          question: toPublicQuestion(q, true),
           solution: solutionOf(q),
           summary: summarizeAnswers(q, entries),
           answered: mine.length,

@@ -149,7 +149,27 @@ export function QuestionHeader({
         {q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
-      {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <img className="live-image" src={mediaUrl(q.image)} alt="" />)}
+      {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <QuestionImage q={q} />)}
+    </div>
+  );
+}
+
+/** The question's picture: before the reveal a covered one is just the covered copy; at the reveal its cover is wiped off. */
+export function QuestionImage({ q }: { q: PublicQuestion }) {
+  if (!q.image) return null;
+  return q.cover && q.cover !== q.image ? <Uncover image={q.image} cover={q.cover} /> : <img className="live-image" src={mediaUrl(q.image)} alt="" />;
+}
+
+/**
+ * The picture with its cover laid over it, wiped off once the picture has
+ * loaded (phones never had it before the reveal). Reduced motion: just the picture.
+ */
+function Uncover({ image, cover }: { image: string; cover: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div className={`uncover${loaded ? ' loaded' : ''}`}>
+      <img className="live-image" src={mediaUrl(image)} alt="" ref={(el) => el?.complete && el.naturalWidth > 0 && !loaded && setLoaded(true)} onLoad={() => setLoaded(true)} />
+      <img className="uncover-cover" src={mediaUrl(cover)} alt="" />
     </div>
   );
 }

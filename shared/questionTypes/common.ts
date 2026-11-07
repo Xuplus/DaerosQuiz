@@ -86,6 +86,55 @@ export const defaultReveal = (): RevealSettings => ({
 });
 
 /**
+ * Image cover: the host paints over part of the picture (a face, a name) with
+ * brush strokes, boxes, pixelated or blurred areas and stickers. The browser
+ * flattens that into its own image (`image`), and until the reveal players get
+ * only that copy: the picture itself never leaves the server early. `layers`
+ * are kept so the cover can be edited; `of` is the picture it was drawn on (a
+ * cover drawn on another picture doesn't apply). The editor clears `image`
+ * whenever the layers change and fills it again once the new copy is uploaded,
+ * so a set `image` always matches the layers. Positions are 0–1 fractions of
+ * the picture's width / height; sizes are shares of its longer side.
+ */
+export const COVER_LIMITS = {
+  layers: 60,
+  /** Brush points over all strokes (each point is two numbers). */
+  points: 2000,
+  brush: { min: 0.004, max: 0.25 },
+  pixels: { min: 0.01, max: 0.2 },
+  blur: { min: 0.004, max: 0.1 },
+  sticker: { min: 0.03, max: 1 },
+} as const;
+export const COVER_SHAPES = ['rect', 'ellipse'] as const;
+export type CoverShape = (typeof COVER_SHAPES)[number];
+const coverSize = (k: 'brush' | 'pixels' | 'blur' | 'sticker') => z.number().min(COVER_LIMITS[k].min).max(COVER_LIMITS[k].max);
+const coverColor = z.string().regex(/^#[0-9a-f]{6}$/i);
+/** A rectangle (or the ellipse inside it): top-left corner and size. */
+const coverArea = { shape: z.enum(COVER_SHAPES), x: frac, y: frac, w: frac, h: frac };
+export const coverLayerSchema = z.discriminatedUnion('kind', [
+  /** A freehand stroke: `points` is x, y, x, y… */
+  z.object({ kind: z.literal('brush'), color: coverColor, width: coverSize('brush'), points: z.array(frac).min(2).max(COVER_LIMITS.points * 2) }),
+  z.object({ kind: z.literal('box'), ...coverArea, color: coverColor }),
+  /** `size`: one big pixel's side. */
+  z.object({ kind: z.literal('pixelate'), ...coverArea, size: coverSize('pixels') }),
+  z.object({ kind: z.literal('blur'), ...coverArea, radius: coverSize('blur') }),
+  /** An emoji centred on x, y; `size` is its height, `rotate` in degrees. */
+  z.object({ kind: z.literal('sticker'), emoji: z.string().min(1).max(16), x: frac, y: frac, size: coverSize('sticker'), rotate: z.number().min(-180).max(180) }),
+]);
+export type CoverLayer = z.infer<typeof coverLayerSchema>;
+export type CoverArea = Extract<CoverLayer, { shape: CoverShape }>;
+export const coverSchema = z.object({
+  image: mediaRef.nullable(),
+  of: mediaRef.nullable(),
+  layers: z
+    .array(coverLayerSchema)
+    .max(COVER_LIMITS.layers)
+    .refine((ls) => ls.every((l) => l.kind !== 'brush' || l.points.length % 2 === 0), 'odd brush points')
+    .refine((ls) => ls.reduce((n, l) => n + (l.kind === 'brush' ? l.points.length / 2 : 0), 0) <= COVER_LIMITS.points, 'too many brush points'),
+});
+export type Cover = z.infer<typeof coverSchema>;
+
+/**
  * Fields every question has. The schema is the *draft* shape — what autosave
  * accepts while the host is still typing (empty prompt, no correct answer…).
  * Whether a question is ready to play is checked separately by `playIssues`.
@@ -106,6 +155,8 @@ export const baseFields = {
   hint: z.string().max(WAGER_HINT_MAX).optional(),
   /** Picture reveal (needs an image; ignored by types whose image is the answer area). */
   reveal: revealSchema.nullable().optional(),
+  /** Image cover (needs an image; ignored by types whose image is the answer area). Replaces the picture reveal when both are set. */
+  cover: coverSchema.nullable().optional(),
 };
 
 /** A wager only makes sense when the question is worth points. */
@@ -163,10 +214,16 @@ export interface PublicQuestion {
   /** Buzz in: how a turn is answered (options are absent when the host judges). */
   buzz?: PublicBuzz;
   /**
-   * Picture reveal: how the image clears up. Players get `image: null` until the
-   * reveal (the clear picture would give the answer away); the big screen shows it.
+   * Picture reveal: how the image clears up. Every screen (phones included)
+   * gets the picture and draws the effect over it (LiveReveal).
    */
   reveal?: RevealSettings;
+  /**
+   * Image cover: the covered copy of the picture. Until the reveal `image` is
+   * this copy too (the picture itself stays on the server); at the reveal
+   * `image` is the picture and screens wipe the cover off it.
+   */
+  cover?: string;
 }
 
 export function publicBase(q: { type: string; prompt: string; image: string | null; timeLimitSec: number; points: number }): PublicQuestion {
@@ -196,7 +253,9 @@ export interface PlayIssue {
     | 'bad_shown'
     | 'bad_clock_time'
     | 'bad_echo_time'
-    | 'need_answer_text';
+    | 'need_answer_text'
+    | 'cover_empty'
+    | 'cover_unsaved';
   option?: number;
 }
 
