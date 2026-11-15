@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { STREAK_FLAME, type LiveErrorCode, type PlayerSelf, type PublicGameState } from '../../../shared/protocol';
 import type { Answer } from '../../../shared/questionTypes';
@@ -12,7 +12,12 @@ import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerScreen } from '../live/Wager';
 import { useWakeLock } from '../live/useWakeLock';
-import { clientId, savedPin, setSavedPin, socket, syncClock } from '../socket';
+import { ACK_TIMEOUT_MS, checkSocket, clientId, reconnectSocket, savedPin, serverNow, setSavedPin, socket, syncClock } from '../socket';
+
+/** A step the server takes by itself is this late before the phone asks what happened, and then this often. */
+const STALE_AFTER_MS = 2500;
+const STALE_RETRY_MS = 5000;
+const REJOIN_TIMEOUT_MS = 5000;
 
 /** The player's phone: rejoins on every (re)connect and renders the current phase. */
 export function Play() {
@@ -22,6 +27,7 @@ export function Play() {
   const [game, setGame] = useState<PublicGameState | null>(null);
   const [me, setMe] = useState<PlayerSelf | null>(null);
   const [fatal, setFatal] = useState<LiveErrorCode | 'kicked' | null>(null);
+  const resync = useRef(() => {});
   useWakeLock();
 
   useEffect(() => {
@@ -34,25 +40,46 @@ export function Play() {
       setSavedPin(null);
       setFatal('kicked');
     };
+    // Also how a phone that fell behind asks for the game as it is now.
     const rejoin = () => {
-      socket.emit('player:rejoin', { pin, clientId: clientId() }, (r) => {
+      socket.timeout(REJOIN_TIMEOUT_MS).emit('player:rejoin', { pin, clientId: clientId() }, (err, r) => {
+        // No answer: the socket is dead, however it looks. A new one rejoins.
+        if (err) return reconnectSocket();
         if (r.ok) return;
         if (r.error === 'game_not_found' || r.error === 'not_in_game' || r.error === 'kicked') setSavedPin(null);
         setFatal(r.error);
       });
     };
+    resync.current = rejoin;
     socket.on('game:state', onState);
     socket.on('game:you', setMe);
     socket.on('game:kicked', onKicked);
     socket.on('connect', rejoin);
     if (socket.connected) rejoin();
     return () => {
+      resync.current = () => {};
       socket.off('game:state', onState);
       socket.off('game:you', setMe);
       socket.off('game:kicked', onKicked);
       socket.off('connect', rejoin);
     };
   }, [pin]);
+
+  // The server moves on by itself when the reading time, the answer time or
+  // the betting time runs out. If this phone hasn't heard a few seconds later,
+  // it missed it (it was locked, or its connection died quietly): ask again
+  // rather than sit on an old screen until the player reloads the page.
+  const due = !game || game.paused ? null : game.phase === 'intro' ? game.introEndsAt : game.phase === 'open' ? game.closesAt : game.phase === 'wager' ? (game.wager?.endsAt ?? null) : null;
+  useEffect(() => {
+    if (due === null) return;
+    let h = 0;
+    const late = () => {
+      resync.current();
+      h = window.setTimeout(late, STALE_RETRY_MS);
+    };
+    h = window.setTimeout(late, Math.max(0, due - serverNow()) + STALE_AFTER_MS);
+    return () => clearTimeout(h);
+  }, [due, game?.phase, game?.questionIndex]);
 
   if (!pin && !fatal) return <Navigate to="/" replace />;
 
@@ -179,14 +206,22 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const t = useT();
   const q = game.question!;
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<LiveErrorCode | null>(null);
+  const [error, setError] = useState<LiveErrorCode | 'offline' | null>(null);
 
   // New question → clear the last error.
   useEffect(() => setError(null), [game.questionIndex]);
 
+  // No answer from the server: the buttons come back (they'd stay off for good) and the socket is checked.
+  const lost = () => {
+    setSending(false);
+    setError('offline');
+    checkSocket();
+  };
   const send = (answer: Answer) => {
+    setError(null);
     setSending(true);
-    socket.emit('player:answer', { questionIndex: game.questionIndex, answer }, (r) => {
+    socket.timeout(ACK_TIMEOUT_MS).emit('player:answer', { questionIndex: game.questionIndex, answer }, (err, r) => {
+      if (err) return lost();
       setSending(false);
       if (!r.ok) setError(r.error);
     });
@@ -195,7 +230,8 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   const buzzIn = () => {
     setError(null);
     setSending(true);
-    socket.emit('player:buzz', { questionIndex: game.questionIndex }, (r) => {
+    socket.timeout(ACK_TIMEOUT_MS).emit('player:buzz', { questionIndex: game.questionIndex }, (err, r) => {
+      if (err) return lost();
       setSending(false);
       if (!r.ok && r.error !== 'too_late') setError(r.error);
     });

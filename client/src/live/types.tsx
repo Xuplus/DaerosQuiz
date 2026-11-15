@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { CATCH_START_MS } from '../../../shared/catchGame';
 import type { RevealClock } from '../../../shared/reveal';
 import { ownsImage, type Answer, type CatchAnswer, type AnswerSummary, type NumberSummary, type Point, type PublicOption, type PublicQuestion, type QuestionType, type Solution } from '../../../shared/questionTypes';
@@ -201,6 +201,32 @@ function NumberInput({ q, disabled, send }: Parameters<TypeUi['Input']>[0]) {
     });
   const value = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 
+  // A key counts when its finger lifts, not on `click`: phones send no click
+  // for a finger that lands while another is still down (typing with two
+  // thumbs), and Safari can turn two quick taps into a zoom. A finger that
+  // slid off, or started a scroll (the pointer is cancelled), types nothing.
+  const held = useRef(new Map<number, string>());
+  const tap = (k: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      if (disabled || e.button !== 0) return;
+      // Another finger lands: the key still held is typed now, so digits keep the order they were pressed in.
+      for (const key of held.current.values()) press(key);
+      held.current.clear();
+      held.current.set(e.pointerId, k);
+    },
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      if (!held.current.delete(e.pointerId) || disabled || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      press(k);
+    },
+    onPointerCancel: (e: PointerEvent<HTMLButtonElement>) => void held.current.delete(e.pointerId),
+    onPointerLeave: (e: PointerEvent<HTMLButtonElement>) => void held.current.delete(e.pointerId),
+    // Not from a pointer (Space on a focused key, a screen reader): `detail` counts pointer clicks.
+    onClick: (e: MouseEvent<HTMLButtonElement>) => {
+      if (e.detail === 0) press(k);
+    },
+  });
+
   // A physical keyboard works too (laptops, testing).
   useEffect(() => {
     if (n.slider) return;
@@ -255,12 +281,12 @@ function NumberInput({ q, disabled, send }: Parameters<TypeUi['Input']>[0]) {
       </output>
       <div className="keypad">
         {keys.map((k) => (
-          <button key={k} type="button" className="key" disabled={disabled} onClick={() => press(k)} aria-label={k === '⌫' ? t('live_backspace') : undefined}>
+          <button key={k} type="button" className="key" disabled={disabled} {...tap(k)} aria-label={k === '⌫' ? t('live_backspace') : undefined}>
             {k === '.' ? sep : k}
           </button>
         ))}
         {n.decimals > 0 && (
-          <button type="button" className="key wide" disabled={disabled} onClick={() => press('⌫')} aria-label={t('live_backspace')}>
+          <button type="button" className="key wide" disabled={disabled} {...tap('⌫')} aria-label={t('live_backspace')}>
             ⌫
           </button>
         )}

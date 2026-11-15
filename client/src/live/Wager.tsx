@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { WAGER_MS, type LiveErrorCode, type PlayerSelf, type PublicGameState, type WagerInfo } from '../../../shared/protocol';
 import { WAGER_SHARES, wagerStake } from '../../../shared/scoring';
 import { useT } from '../i18n';
-import { socket } from '../socket';
+import { ACK_TIMEOUT_MS, checkSocket, socket } from '../socket';
 import { Countdown } from './components';
 
 /** "🎲 Wager!" with the hint, the rules and the betting countdown: phone, presenter and host. */
@@ -28,12 +28,14 @@ export function WagerScreen({ game, me }: { game: PublicGameState; me: PlayerSel
   const t = useT();
   const w = game.wager!;
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<LiveErrorCode | null>(null);
+  const [error, setError] = useState<LiveErrorCode | 'offline' | null>(null);
   const place = (share: number) => {
     setSending(true);
-    socket.emit('player:bet', { questionIndex: game.questionIndex, share }, (r) => {
+    socket.timeout(ACK_TIMEOUT_MS).emit('player:bet', { questionIndex: game.questionIndex, share }, (err, r) => {
       setSending(false);
-      setError(r.ok ? null : r.error);
+      // No answer from the server: the buttons come back and the socket is checked.
+      if (err) checkSocket();
+      setError(err ? 'offline' : r.ok ? null : r.error);
     });
   };
   return (

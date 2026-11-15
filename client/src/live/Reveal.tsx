@@ -17,6 +17,7 @@ import {
 } from '../../../shared/reveal';
 import { mediaUrl } from '../media';
 import { serverNow } from '../socket';
+import { frameLoop } from './frames';
 
 // Picture reveal: the question's image, hidden by an effect that clears up as
 // `progress` goes from 0 to 1. The maths is shared (shared/reveal.ts); this file
@@ -35,13 +36,7 @@ export function useRevealProgress(clock: RevealClock, until: number, clear: bool
       const h = setInterval(() => setNow(serverNow()), 1000);
       return () => clearInterval(h);
     }
-    let raf = 0;
-    const tick = () => {
-      setNow(serverNow());
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return frameLoop(() => setNow(serverNow()));
   }, [running]);
   return clear ? 1 : revealProgress(clock, until, now, hold);
 }
@@ -138,50 +133,107 @@ export function RevealImage({
   );
 }
 
+/** A 2D canvas of this size, or null where the browser won't give one (iOS caps the memory all of a page's canvases may use). */
+function canvas2d(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  return ctx ? { canvas, ctx } : null;
+}
+
+/** Gives a canvas's memory back now: Safari is slow to collect dropped canvases, and counts them against its cap until it does. */
+const release = (c: HTMLCanvasElement) => {
+  c.width = 0;
+  c.height = 0;
+};
+
+/**
+ * The picture halved step by step. Halving averages every source pixel (one
+ * big jump would sample a few and flicker between levels). The halves are made
+ * once per picture and kept: made anew for each level of detail (over a
+ * hundred times a question) they add up to more canvas memory than iOS
+ * allows a page, and from then on the picture stays black.
+ */
+class Halves {
+  private levels: { src: CanvasImageSource; w: number; h: number }[];
+
+  constructor(img: HTMLImageElement) {
+    this.levels = [{ src: img, w: img.naturalWidth, h: img.naturalHeight }];
+  }
+
+  /** The smallest half that still has more than two source pixels per pixel of cols × rows. */
+  pick(cols: number, rows: number): CanvasImageSource {
+    let i = 0;
+    for (;;) {
+      const { src, w, h } = this.levels[i];
+      if (!(w / 2 > cols * 2 && h / 2 > rows * 2)) return src;
+      if (!this.levels[i + 1]) {
+        const [nw, nh] = [Math.ceil(w / 2), Math.ceil(h / 2)];
+        const c = canvas2d(nw, nh);
+        if (!c) return src;
+        c.ctx.imageSmoothingEnabled = true;
+        c.ctx.imageSmoothingQuality = 'high';
+        c.ctx.drawImage(src, 0, 0, nw, nh);
+        this.levels.push({ src: c.canvas, w: nw, h: nh });
+      }
+      i++;
+    }
+  }
+
+  free(): void {
+    for (const l of this.levels.splice(1)) release(l.src as HTMLCanvasElement);
+  }
+}
+
 /** Draws the picture at `pixels` across, each pixel a flat square, scaled up without smoothing. */
 function Pixelated({ img, pixels, w, h, aspect }: { img: HTMLImageElement; pixels: number | null; w: number; h: number; aspect: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const halves = useMemo(() => new Halves(img), [img]);
+  /** The picture at cols × rows, before it's scaled up: one canvas, reused. */
+  const small = useRef<ReturnType<typeof canvas2d>>(null);
+  useEffect(() => () => halves.free(), [halves]);
+  useEffect(
+    () => () => {
+      if (small.current) release(small.current.canvas);
+      small.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || !w || !h) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    const [cw, ch] = [Math.round(w * dpr), Math.round(h * dpr)];
+    // Only when the box changes: setting a canvas's size makes a new bitmap every time.
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    ctx.clearRect(0, 0, cw, ch);
     if (pixels === null) {
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(img, 0, 0, cw, ch);
       return;
     }
     const cols = pixels;
     const rows = pixelRows(cols, aspect);
-    const small = downscale(img, cols, rows);
+    const s = (small.current ??= canvas2d(cols, rows));
+    // No canvas to be had: the box stays dark rather than show the picture early.
+    if (!s) return;
+    if (s.canvas.width !== cols || s.canvas.height !== rows) {
+      s.canvas.width = cols;
+      s.canvas.height = rows;
+    }
+    s.ctx.clearRect(0, 0, cols, rows);
+    s.ctx.imageSmoothingEnabled = true;
+    s.ctx.imageSmoothingQuality = 'high';
+    s.ctx.drawImage(halves.pick(cols, rows), 0, 0, cols, rows);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
-  }, [img, pixels, w, h, aspect]);
+    ctx.drawImage(s.canvas, 0, 0, cw, ch);
+  }, [img, halves, pixels, w, h, aspect]);
   return <canvas ref={ref} className="reveal-layer" aria-hidden />;
-}
-
-/**
- * The picture shrunk to cols × rows. Halving step by step averages every
- * source pixel (one big jump would sample a few and flicker between levels).
- */
-function downscale(img: HTMLImageElement, cols: number, rows: number): HTMLCanvasElement {
-  let src: CanvasImageSource = img;
-  let [w, h] = [img.naturalWidth, img.naturalHeight];
-  const step = (nw: number, nh: number) => {
-    const c = document.createElement('canvas');
-    c.width = nw;
-    c.height = nh;
-    const ctx = c.getContext('2d')!;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(src, 0, 0, nw, nh);
-    src = c;
-    [w, h] = [nw, nh];
-    return c;
-  };
-  while (w / 2 > cols * 2 && h / 2 > rows * 2) step(Math.ceil(w / 2), Math.ceil(h / 2));
-  return step(cols, rows);
 }
 
 /** Squares that cover the picture and are taken away one by one, in the pattern's order. */

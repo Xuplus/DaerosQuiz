@@ -795,6 +795,7 @@ const en: Dict = {
   conn_reload: 'A new version is available. Please reload the page.',
   conn_restarting: 'The server is updating. Hang on: this page reconnects by itself.',
   reload: 'Reload',
+  page_crashed: 'Something went wrong on this page.',
   // Party types (controller-friendly)
   type_clock: 'Stop the clock',
   type_cashout: 'Cash out',
@@ -1668,6 +1669,7 @@ const es: Dict = {
   conn_reload: 'Hay una versión nueva. Recarga la página.',
   conn_restarting: 'El servidor se está actualizando. Espera: esta página se reconecta sola.',
   reload: 'Recargar',
+  page_crashed: 'Algo ha fallado en esta página.',
   // Tipos de fiesta (pensados para mandos)
   type_clock: 'Para el reloj',
   type_cashout: 'Retírate a tiempo',

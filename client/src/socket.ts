@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import type { ClientToServerEvents, ServerToClientEvents } from '../../shared/protocol';
+import { PROTOCOL_VERSION, type ClientToServerEvents, type ServerToClientEvents } from '../../shared/protocol';
 
 // Always same-origin: in dev, Vite proxies /socket.io to the server (:3002).
 // When the app is served under a sub-path (e.g. /daerosquiz/), Vite sets
@@ -24,6 +24,34 @@ export function reconnectSocket(): void {
   socket.disconnect();
   socket.connect();
 }
+
+/** How long a screen waits for the server's answer to a tap before it says so and lets the player try again. */
+export const ACK_TIMEOUT_MS = 6000;
+const ALIVE_TIMEOUT_MS = 3000;
+
+/**
+ * Makes sure the socket really works: reopens it if it isn't connected, or if
+ * the server doesn't answer. A phone that locks or switches apps freezes the
+ * page (iPhones most of all), and the socket can come back looking connected
+ * for most of a minute before it notices it's dead: the screen then stays on
+ * an old question until the page is reloaded.
+ */
+export function checkSocket(): void {
+  if (!socket.connected) return reconnectSocket();
+  socket.timeout(ALIVE_TIMEOUT_MS).emit('hello', { protocol: PROTOCOL_VERSION }, (err) => {
+    if (err) reconnectSocket();
+  });
+}
+
+// Whenever the page is shown again (unlocked, switched back to, restored from
+// the back/forward cache) or the network comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkSocket();
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) checkSocket();
+});
+window.addEventListener('online', checkSocket);
 
 // ---- server clock: every game state carries serverNow; countdowns use it.
 let clockOffset = 0;

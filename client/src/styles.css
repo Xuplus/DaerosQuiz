@@ -11,6 +11,10 @@
 
 * { box-sizing: border-box; }
 
+/* Phones: two quick taps are two taps, never a zoom (pinch still zooms). */
+html { touch-action: manipulation; }
+button, a, input, select, textarea, label, summary { touch-action: manipulation; }
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -69,7 +73,8 @@ input, select {
   color: var(--text);
   padding: 10px;
   border-radius: 8px;
-  font-size: 15px;
+  /* Not under 16px: iOS zooms the page in when a smaller input gets the focus, and leaves it zoomed. */
+  font-size: 16px;
 }
 input.pin { font-size: 24px; letter-spacing: 6px; text-align: center; font-weight: 700; }
 
@@ -154,7 +159,7 @@ textarea {
   padding: 10px;
   border-radius: 8px;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   resize: vertical;
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -539,8 +544,8 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .number-display { display: block; font-size: 40px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; word-break: break-all; }
 .number-display.empty { color: var(--muted); }
 .number-unit { font-size: 0.5em; color: var(--muted); font-weight: 600; }
-.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.keypad .key { font-size: 26px; font-weight: 700; padding: 14px 0; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.keypad .key { font-size: 26px; font-weight: 700; padding: 14px 0; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); -webkit-tap-highlight-color: transparent; }
 .keypad .key:active { background: var(--line); }
 .keypad .key.wide { grid-column: 1 / -1; }
 .number-slider { width: 100%; accent-color: var(--accent); height: 36px; }

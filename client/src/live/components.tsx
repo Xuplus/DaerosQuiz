@@ -9,6 +9,7 @@ import { OPTION_SHAPES } from '../questionTypes';
 import { serverNow } from '../socket';
 import type { RevealClock } from '../../../shared/reveal';
 import { LiveReveal } from './Reveal';
+import { frameLoop } from './frames';
 
 /** One answer tile. `colorIndex` follows the option's position in the quiz, not the (shuffled) display order. */
 export interface Choice {
@@ -179,15 +180,15 @@ export function CountUp({ from, to, ms = 900 }: { from: number; to: number; ms?:
   const [n, setN] = useState(from);
   useEffect(() => {
     if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return setN(to);
-    let raf = 0;
+    // A timer stands behind the frames: where a phone holds frames back
+    // (iPhones do), this would stay at "+0" after a right answer.
     const t0 = performance.now();
-    const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / ms);
+    const stop = frameLoop(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
       setN(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
-      if (k < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+      if (k >= 1) stop();
+    }, 50);
+    return stop;
   }, [from, to, ms]);
   return <>{n}</>;
 }

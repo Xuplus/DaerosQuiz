@@ -13,6 +13,7 @@ import {
 } from '../../../shared/catchGame';
 import type { CatchAnswer } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
+import { frameLoop } from './frames';
 
 // Coin catch, drawn: the shared simulation (shared/catchGame.ts) stepped in
 // time with a clock, on a canvas. Phones play it (`play`): the bucket follows
@@ -207,11 +208,9 @@ export function CatchField({ settings, goal, seed, clock, play }: { settings: Ca
     const pops: Pop[] = [];
     let boomAt: number | null = null;
     let lastCoins = sim.coins;
-    let raf = 0;
     let hudKey = '';
 
     const frame = () => {
-      raf = requestAnimationFrame(frame);
       const c = clockRef.current;
       const at = c.pausedAt ?? c.now();
       const since = c.startAt === null ? -1 : at - c.startAt;
@@ -281,7 +280,8 @@ export function CatchField({ settings, goal, seed, clock, play }: { settings: Ca
         setHud({ coins: sim.coins, over: sim.over, mine: sim.mine, started: since >= 0 });
       }
     };
-    raf = requestAnimationFrame(frame);
+    // The game's clock is the server's: it must keep being played where frames are held back.
+    const stopFrames = frameLoop(frame, 2 * TICK_MS);
 
     // Arrow keys / A–D on a computer.
     const held = new Set<string>();
@@ -301,7 +301,7 @@ export function CatchField({ settings, goal, seed, clock, play }: { settings: Ca
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => {
-      cancelAnimationFrame(raf);
+      stopFrames();
       ro.disconnect();
       clearInterval(keyTimer);
       window.removeEventListener('keydown', down);

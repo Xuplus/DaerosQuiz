@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PROTOCOL_VERSION } from '../../shared/protocol';
 import { AuthProvider, useAuth } from './auth';
@@ -126,6 +126,41 @@ function useConnection(): Conn {
   return conn;
 }
 
+/**
+ * A page that throws while drawing would leave the whole screen blank (React
+ * takes everything down). Live-game pages hold nothing unsaved and rejoin by
+ * themselves, so they just reload; other pages say so and offer to.
+ */
+class CrashGuard extends Component<{ path: string; live: boolean; message: string; reload: string; children: ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+
+  static getDerivedStateFromError() {
+    return { crashed: true };
+  }
+
+  // Moving to another page leaves the crashed one behind.
+  componentDidUpdate(prev: { path: string }) {
+    if (this.state.crashed && prev.path !== this.props.path) this.setState({ crashed: false });
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('Page crashed:', error);
+    if (this.props.live && reloadAllowed()) location.reload();
+  }
+
+  render() {
+    if (!this.state.crashed) return this.props.children;
+    return (
+      <section className="card center">
+        <p>{this.props.message}</p>
+        <button className="primary" onClick={() => location.reload()}>
+          {this.props.reload}
+        </button>
+      </section>
+    );
+  }
+}
+
 /** At most one automatic reload a minute, in case the new page still doesn't match. */
 function reloadAllowed(): boolean {
   try {
@@ -160,12 +195,17 @@ function Shell({ children }: { children: ReactNode }) {
     ) : (
       conn === 'restarting' && <div className="banner info center">⏳ {t('conn_restarting')}</div>
     );
+  const guarded = (
+    <CrashGuard path={path} live={AUTO_RELOAD.test(path)} message={t('page_crashed')} reload={t('reload')}>
+      {children}
+    </CrashGuard>
+  );
   // The presenter view is the whole screen: no header or footer.
   if (path.startsWith('/host/present/')) {
     return (
       <div className="app bare">
         {staleBanner}
-        {children}
+        {guarded}
       </div>
     );
   }
@@ -205,7 +245,7 @@ function Shell({ children }: { children: ReactNode }) {
 
       {staleBanner}
 
-      {children}
+      {guarded}
 
       <footer className={`conn conn-${conn}`}>
         <span className="dot" /> {t(conn === 'ok' ? 'conn_ok' : conn === 'offline' || conn === 'restarting' ? 'conn_offline' : 'conn_connecting')}
