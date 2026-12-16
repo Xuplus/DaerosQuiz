@@ -146,19 +146,12 @@ static void testEffects() {
   applyGroup(s, {9, 9, 9, 7}, 600);
   CHECK(s.effect == FX_SOLID && s.since == 600);
 
-  // The brightness cap.
-  Rgb leds[10];
-  for (Rgb& l : leds) l = {10, 10, 10};
-  CHECK(capScale(leds, 10, 200) == 256);  // well under
-  for (Rgb& l : leds) l = {255, 255, 255};
-  const uint16_t k = capScale(leds, 10, 200);  // 600 mA at full white
-  CHECK(k >= 84 && k <= 86);
-  uint32_t sum = 0;
-  for (Rgb& l : leds) {
-    const Rgb x = scaled(l, k);
-    sum += x.r + x.g + x.b;
-  }
-  CHECK(sum * MA_PER_CHANNEL / 255 <= 200);
+  // Searching: one short blink every 2 s.
+  CHECK(searchBlink(0) && searchBlink(99) && !searchBlink(100) && !searchBlink(1999) && searchBlink(2000));
+
+  // Duties: off is off, full is full, and nothing that's lit rounds down to off.
+  CHECK(dutyOf(0) == 0 && dutyOf(255) == 255 && dutyOf(1) == 1);
+  for (int i = 1; i < 256; i++) CHECK(dutyOf(i) >= dutyOf(i - 1));
 }
 
 // ---------------------------------------------------------------- commands

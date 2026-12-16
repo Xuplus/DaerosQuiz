@@ -1,5 +1,5 @@
-// What a light group shows at a given moment (hardware/CONTROLLERS.md §3.4), and
-// the brightness cap. Pure, so it's tested natively (../test).
+// What the status LED shows at a given moment (hardware/CONTROLLERS.md §3.4).
+// Pure, so it's tested natively (../test).
 #pragma once
 #include <stdint.h>
 
@@ -62,19 +62,13 @@ inline Rgb groupColour(const GroupState& g, uint32_t now) {
   return scaled(g.rgb, l == 255 ? 256 : l);
 }
 
-/** Roughly what a WS2812B draws per channel at full (mA). */
-constexpr uint32_t MA_PER_CHANNEL = 20;
+constexpr uint32_t SEARCH_EVERY_MS = 2000;
+constexpr uint32_t SEARCH_BLINK_MS = 100;
 
-/**
- * The scale (0–256) that keeps `n` LEDs under `maxMa` in total (§2.4: ~200 mA,
- * so the battery lasts and the colours don't brown out the regulator).
- */
-inline uint16_t capScale(const Rgb* leds, int n, uint32_t maxMa) {
-  uint32_t sum = 0;  // in channel-units of 1/255 of MA_PER_CHANNEL
-  for (int i = 0; i < n; i++) sum += (uint32_t)leds[i].r + leds[i].g + leds[i].b;
-  const uint32_t ma = sum * MA_PER_CHANNEL / 255;
-  if (ma <= maxMa) return 256;
-  return (uint16_t)(256 * maxMa / ma);
-}
+/** Searching for the master: one short blink every 2 s, unlike anything the app sets. */
+inline bool searchBlink(uint32_t t) { return t % SEARCH_EVERY_MS < SEARCH_BLINK_MS; }
+
+/** A colour's 0–255 → the PWM duty that looks like it (a plain LED looks too bright at low duties). */
+inline uint8_t dutyOf(uint8_t c) { return (uint8_t)(((uint32_t)c * c + 254) / 255); }
 
 }  // namespace dq

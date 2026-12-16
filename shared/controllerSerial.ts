@@ -12,8 +12,8 @@ export const SERIAL_VERSION = 1;
 export const HELLO_RETRY_MS = 1000;
 /** `SEATS?` this often: the seats' state, and the app's keep-alive (the master gives up after 15 s). */
 export const SEATS_POLL_MS = 5000;
-/** A controller's battery is low below this (it double-blinks red itself too). */
-export const LOW_BATTERY_MV = 3650;
+/** A controller's 3 AA batteries are low below this, about 1.17 V each (it double-blinks red itself too). Same in controller.ino. */
+export const LOW_BATTERY_MV = 3500;
 /** Lines longer than this are noise (a reset's garbage), never a command. */
 const MAX_LINE = 200;
 

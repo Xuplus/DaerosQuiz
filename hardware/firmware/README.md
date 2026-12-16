@@ -4,7 +4,7 @@ The firmware for the physical controllers in [`../CONTROLLERS.md`](../CONTROLLER
 
 | Folder | What | Board |
 |---|---|---|
-| `controller/` | each wireless controller: buttons, lights, motor, sleep, pairing | ESP32-C3 (SuperMini or similar) |
+| `controller/` | each wireless controller: buttons, status LED, sleep, pairing | ESP32-C3 (SuperMini or similar) |
 | `master/` | the USB receiver: ESP-NOW ↔ the serial lines the presenter page reads | ESP32 DevKit (WROOM-32) |
 | `common/` | `dq_radio.h`, the radio packets both sides share (an Arduino library, "DQRadio") | — |
 | `test/` | native tests of the pure parts (debounce, light effects, the command parser) | your computer |
@@ -16,17 +16,12 @@ it to the hardware.
 ## What you need
 
 - **Arduino-ESP32 core 3.x** (tested with 3.3.10, ESP-IDF 5.5).
-- The **Adafruit NeoPixel** library (controller only).
 - The **DQRadio** library from `common/`.
 
 ## Building with arduino-cli
 
 ```bash
 arduino-cli core install esp32:esp32
-```
-
-```bash
-arduino-cli lib install "Adafruit NeoPixel"
 ```
 
 Then, from this folder:
@@ -52,8 +47,7 @@ C3's own USB), the master is `esp32:esp32:esp32` ("ESP32 Dev Module").
 
 ## Building with the Arduino IDE
 
-1. Install the "esp32" boards (Espressif, 3.x) and the "Adafruit NeoPixel"
-   library.
+1. Install the "esp32" boards (Espressif, 3.x).
 2. Copy the `common` folder into your sketchbook's `libraries` folder, renamed
    to `DQRadio` (or make a link to it). The sketches include `<dq_radio.h>`.
 3. Open `controller/controller.ino`, pick **ESP32C3 Dev Module**, set **USB CDC
@@ -78,9 +72,9 @@ It needs only `g++`.
    white blink).
 3. Open a pairing window on the master: type `PAIR 1`, or press its **BOOT**
    button (the next empty seat). The master prints `PAIRED 1 <mac>`, and the
-   controller flashes its seat colour and buzzes.
+   controller flashes its seat colour.
 4. Press its buttons: the master prints `P 1 B`, `R 1 B`, `P 1 2`…
-5. Try `L 1 3e8ef7:p e5484d 3e8ef7 e2a400 30a46c` and `V 1 300`.
+5. Try `L 1 3e8ef7:p 0 0 0 0` (the LED breathes in blue).
 
 Then use the presenter page (🎮 → 🔌 Connect controllers) as usual.
 
@@ -91,8 +85,7 @@ these commands there:
 
 | Command | |
 |---|---|
-| `info` | firmware, mode, seat, master, channel, LED count, battery, presses so far |
-| `big_leds N` | how many LEDs the big button has (1–6, default 4); saved, then restarts |
+| `info` | firmware, mode, seat, master, channel, battery, presses so far |
 | `pair` | pairing mode (as holding big + ▲ for 3 s) |
 | `forget` | forget the master, then pairing mode |
 | `sleep` | deep sleep now |

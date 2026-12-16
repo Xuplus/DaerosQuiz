@@ -8,7 +8,7 @@ online game ("option A"). Scoring, timing and reports stay on the server, and
 phone players can join the same game.
 
 ```
- controller ×6 (ESP32-C3 mini, battery)
+ controller ×6 (ESP32-C3 mini, 3 AAs)
         │  ESP-NOW radio (2.4 GHz, no router)
         ▼
  master (ESP32 DevKit) ──USB serial──▶ laptop: Chrome, presenter page ──internet──▶ elnuevos.es/daerosquiz
@@ -31,9 +31,9 @@ This document is the contract for three pieces that can be built in parallel:
 | Buttons | 1 big (top) + 4 small. Small buttons 1–4 = the 4 answer tiles on screen |
 | Latency | button press → line on the USB port **≤ 15 ms** typical, ≤ 40 ms worst case |
 | Fairness | every seat goes through the same radio → USB → browser → server path; nothing is timestamped on the controller |
-| Feedback | RGB light in every button (the web app decides colours), optional vibration |
+| Feedback | one RGB status LED (the web app decides its colour during a game) |
 | Range | ≥ 10 m indoors, through people |
-| Battery | ≥ 6 h of play per charge, months of standby, USB-C charging |
+| Battery | 3 AAs, ≥ 10 h of play |
 | Robustness | power-cycling any part (controller, master, browser tab) recovers on its own within 5 s with no re-pairing |
 | No Wi-Fi network needed | the radio link is ESP-NOW, point to point; the laptop's internet is independent |
 
@@ -43,32 +43,22 @@ This document is the contract for three pieces that can be built in parallel:
 
 ### 2.1 Bill of materials (per controller)
 
+The parts to buy, the wiring and how to build it, with pictures:
+[`enclosure/README.md`](./enclosure/README.md).
+
 | Ref | Part | Notes |
 |---|---|---|
-| U1 | **ESP32-C3 mini board** (ESP32-C3 SuperMini, or LOLIN C3 Mini) | any board exposing GPIO 0–7, 10, 20 |
-| SW1 | **Big arcade button**, 60 mm dome, **translucent white** cap, with microswitch | the LED it ships with is removed (often 12 V) |
-| SW2–SW5 | **4 × 24 mm arcade buttons**, translucent white caps, with microswitch | engrave or print **▲ ◆ ● ■** on the caps (works without colour and without LEDs) |
-| LED | **WS2812B** addressable RGB LEDs: 3–6 in the big button (a small ring or strip piece) + 1 per small button | 5050 or 3535 size; one chain, see §2.4 |
-| BAT | **1S LiPo 1000–1500 mAh** (3.7 V), ideally with its own protection board | ~50 × 34 × 10 mm for 1000 mAh |
-| CHG | **TP4056 USB-C charger module *with protection*** (the 6-pad one: B+ B− OUT+ OUT−, has DW01 + 8205A) | its red/blue LEDs show charging; put a light pipe or a hole in the case |
-| SW6 | Slide switch, SPDT, ≥ 500 mA | the power switch |
-| D1 | **SS14** (or 1N5817) Schottky diode | stops USB 5 V back-feeding the battery when the C3 board is plugged in to flash |
-| Q1 | **AO3401** P-MOSFET (SOT-23) | switches LED power (WS2812s draw ~1 mA each even when dark) |
-| Q2, Q3 | **AO3400** or 2N7002 N-MOSFET (SOT-23) | Q2 drives Q1's gate, Q3 drives the motor |
-| M1 | *(optional)* 10 mm coin vibration motor, 3 V, ≤ 80 mA | |
-| D2 | *(optional)* 1N4148 | flyback diode across the motor |
+| U1 | **ESP32-C3 SuperMini** | any board exposing GPIO 0–7, 10, 20 works electrically; the case fits this one |
+| SW1–SW5 | **6×6×5 mm tactile switches**, 4 pins | under 3D-printed buttons: one big, four small marked **▲ ◆ ● ■** |
+| LED | **5 mm RGB LED, common cathode** | the status light |
+| BAT | **3 × AA**, alkaline or rechargeable, in an open holder | 4.5 V (3.6 V rechargeable) |
+| SW6 | KCD11 mini rocker switch | the power switch |
+| D1 | **1N5817** Schottky diode | stops USB 5 V reaching the batteries when the C3 board is plugged in to flash |
 | R1, R2 | 220 kΩ | battery voltage divider |
-| R3, R5, R7 | 100 kΩ | gate pull-up/pull-downs |
-| R4, R6 | 220 Ω | gate series resistors |
-| R8 | 330 Ω | LED data series resistor, close to the first LED |
+| R3 | 330 Ω | LED, red |
+| R4, R5 | 100 Ω | LED, green and blue |
 | R9 | 10 kΩ | external pull-up on the big button (it's the wake-up pin) |
 | C1 | 100 nF | on the ADC pin |
-| C2 | 220–470 µF, 6.3 V electrolytic | across LED power, close to the first LED |
-| C3 | 100 nF ceramic per LED (if your LEDs/ring don't have them) | |
-| — | Enclosure (3D-printed), screws, JST-PH 2-pin for the battery, wire | |
-
-The rough cost is €15–20 per controller (the big button and the battery are
-most of it).
 
 ### 2.2 Pin assignment (ESP32-C3)
 
@@ -80,98 +70,59 @@ most of it).
 | **5** | Button 3 — ● | |
 | **6** | Button 4 — ■ | |
 | **0** | Battery voltage (ADC1_CH0, via divider R1/R2) | ADC1 works while the radio is on (ADC2 doesn't) |
-| **10** | WS2812 data (via R8) | RMT output |
-| **7** | Vibration motor (gate of Q3, via R6) | |
-| **20** | LED power enable (gate of Q2, via R4) | free on these boards: the C3's USB serial is native, so UART0 isn't needed |
+| **7** | Status LED, red (via R3) | PWM |
+| **10** | Status LED, green (via R4) | PWM |
+| **20** | Status LED, blue (via R5) | PWM; free on these boards: the C3's USB serial is native, so UART0 isn't needed |
 | 2, 8, 9 | **don't use** | strapping pins (boot mode). On the SuperMini, GPIO 8 is the blue on-board LED and GPIO 9 is the BOOT button |
 | 21 | spare | |
 | 18, 19 | USB D−/D+ | |
 
 > Check your exact board's pinout before wiring. Some C3 mini boards have an
-> on-board RGB LED on GPIO 7 or 8. If yours uses GPIO 7, swap the motor to
-> GPIO 21.
+> on-board RGB LED on GPIO 7 or 8. If yours uses GPIO 7, move the LED's red to
+> GPIO 21 (and change `PIN_LED`).
 
 ### 2.3 Power
 
 ```
- LiPo ──► TP4056(+protection) B+/B−
-                OUT+ ──► SW6 (power switch) ──► VBAT_SW
-                OUT− ───────────────────────────► GND
+ 3 × AA + ──► SW6 (power switch) ──► VBAT_SW
+ 3 × AA − ─────────────────────────► GND
 
- VBAT_SW ──►|── D1 (SS14) ──► C3 board "5V" pin      (its LDO makes 3.3 V)
- VBAT_SW ──► Q1 (P-FET) ──► VLED  (LEDs' VDD, + C2)
- VBAT_SW ──► M1 (+) ; M1 (−) ──► Q3 drain ; Q3 source ──► GND ; D2 across M1
+ VBAT_SW ──►|── D1 (1N5817) ──► C3 board "5V" pin      (its regulator makes 3.3 V)
  VBAT_SW ──► R1 220k ──┬── R2 220k ── GND
                        └── GPIO0 (+ C1 100 nF to GND)
 ```
 
-- **Battery into the 5 V pin through D1:** the board's 3.3 V regulator works
-  from ~3.4 V in. D1 drops ~0.3 V, so the controller runs until the battery
-  is at ~3.6 V. That's most of a LiPo's capacity.
+- **Down to 3.3 V:** D1 drops ~0.3 V and the regulator a little more, so at 3.3 V
+  (1.1 V per AA) the chip is at about its 3 V minimum. The firmware warns below
+  3.5 V and switches off below 3.3 V (§3.4, §3.5).
 - **Why D1 matters:** without it, plugging USB into the C3 board while the
-  switch is on puts 5 V straight onto the LiPo. With D1 it's safe to flash the
-  firmware with the switch on or off.
-- **Charging:** use the TP4056's USB-C port. It's best to charge with the
-  switch off, so the charger sees only the battery and ends the charge
-  cleanly.
+  switch is on puts 5 V straight onto the batteries.
 - **Battery reading:** VBAT = 2 × the reading on GPIO 0. Use
   `analogReadMilliVolts()`, which is calibrated. The divider draws ~10 µA,
   and only while the switch is on.
 
-### 2.4 LEDs
+### 2.4 Status LED
 
-- **One chain** on GPIO 10: first the big button's LEDs (index 0 … BIG_LEDS−1),
-  then buttons 1, 2, 3, 4, one LED each. `BIG_LEDS` is a firmware constant
-  (3–6).
-- **Power:** WS2812Bs run from VLED = the battery voltage (3.6–4.2 V). 3.3 V
-  data works with them in practice at these voltages. If the first LED
-  flickers, add a 74AHCT1G125 buffer, or power just the first LED through a
-  1N4148 diode so it runs a bit lower.
-- **LED power switch:** Q2 + Q1, with GPIO 20 high = LEDs powered.
-  - Q1's gate is pulled up to VBAT_SW by R3, so the LEDs are off by default.
-  - Q2's gate has R5 to GND, so they stay off while the C3 boots or sleeps.
-  - Before switching LED power off, the firmware drives the data pin low.
-    Otherwise the chain can be half-powered through the data pin.
-- **Brightness cap:** the firmware limits total brightness to ~200 mA, about
-  25 % of full white on 10 LEDs. That's still bright inside a translucent
-  cap.
+- **Wiring:** GPIO 7, 10 and 20 each go through their resistor to the red, green
+  and blue legs. The longest leg goes to GND.
+- **Current:** 2–5 mA per colour, straight from the pins. It draws nothing when
+  dark, so it needs no power switch.
 
-### 2.5 Buttons
+### 2.5 Buttons and enclosure
 
-- **Wiring:** each microswitch is wired normally-open, with COM to GND and NO
-  to the GPIO.
-- **Mounting:** 24 mm buttons need a 24 mm hole in a 2–4 mm panel. For the
-  60 mm dome, follow its datasheet. Big domes have a threaded body and need
-  ~40 mm of depth for the switch.
-
-### 2.6 Layout and enclosure
+- **Wiring:** each switch goes between its GPIO and GND.
+- **Case:** 3D-printed, 84 × 150 × 33 mm plus the buttons, with the LED in the top
+  left corner and the seat number on the front: [`enclosure/`](./enclosure/README.md).
 
 ```
       ┌───────────────┐
-      │   ( BIG ● )   │   big 60 mm dome on top, easy to slam
-      │               │
+      │ ○             │   status LED
+      │   ( BIG ● )   │   big button, easy to slam
       │   ▲       ◆   │   2 × 2, the same as the answer tiles on the TV:
       │   ●       ■   │   1 ▲ top-left, 2 ◆ top-right, 3 ● bottom-left, 4 ■ bottom-right
-      │      [3]      │   seat number + a coloured sticker
+      │      [3]      │   seat number
       └───────────────┘
 ```
-
-- **Shape:** handheld, about 80 × 170 × 50 mm, or a tabletop puck with the same
-  layout. Inside go the battery, the charger and the C3 board, with the board's
-  **antenna end at the top, away from the battery and any metal**.
-- **Openings:** the TP4056's USB-C port goes through the case, next to the
-  power switch and a small window for the charge LEDs. The C3 board's own USB
-  port is reached by opening the case; it's only needed for reflashing.
-- **Seat number:** label each case with its seat number (1–6) to match the
-  pairing (§5).
-
-### 2.7 Power budget
-
-| State | Current (approx.) |
-|---|---|
-| Playing (radio always listening + LEDs at the brightness cap) | 100–150 mA → ~7–10 h on 1000 mAh |
-| Deep sleep (switch on) | < 0.1 mA (C3 ~5 µA, regulator, divider, charger protection) → months |
-| Switch off | 0 (the charger's protection still draws a few µA from the cell) |
 
 ---
 
@@ -189,8 +140,8 @@ most of it).
 
 ### 3.1 Start-up
 
-1. **LEDs on:** set GPIO 20 high, then do a 0.4 s rainbow sweep over every LED
-   (a self-test: a dead LED is obvious).
+1. **LED test:** red, green, blue, 150 ms each (a wrong or missing wire is
+   obvious).
 2. **Radio:** `WiFi.mode(WIFI_STA)`, no connection, `WiFi.setTxPower(WIFI_POWER_8_5dBm)`
    (see the note below), `esp_wifi_set_ps(WIFI_PS_NONE)`.
 3. **Stored pairing:** load `master_mac`, `channel`, `seat` and `seat_rgb` from
@@ -200,8 +151,8 @@ most of it).
    up to 60 ms for `WELCOME`, and try 3 times.
 5. **Search:** if there's no answer, scan channels 1–13. On each, send `HELLO`
    and wait 60 ms. Save the channel that answers, then keep scanning every 2 s
-   until one does. Meanwhile, the big button shows a slow white pulse
-   ("searching").
+   until one does. Meanwhile, the LED gives a short white blink every
+   2 s ("searching").
 
 > **C3 SuperMini radio quirk:** many SuperMini batches have a poorly matched
 > antenna, and they become *more* reliable at **8.5 dBm** than at full power.
@@ -233,27 +184,29 @@ most of it).
   right magic and version, and with a `seq` newer than the last applied (a
   16-bit wrap-around compare). Drop everything else.
 
-### 3.4 Lights and vibration
+### 3.4 The status LED
 
-- **`LIGHTS`** sets the colour and effect of 5 groups: big, 1, 2, 3, 4.
+- **`LIGHTS`** sets the colour and effect of 5 groups: big, 1, 2, 3, 4. The LED
+  shows the **big** group. The small buttons have no lights, so the controller
+  ignores the other four (the protocol keeps them: the on-screen pads use the
+  same model).
   - Effects: `solid`, `blink` (250 ms on/off), `pulse` (1 s breathe), and
     `flash` (3 quick flashes, then solid).
   - "Keep" leaves a group as it is.
   - The firmware runs the effects itself at 50 fps, so the master only sends
     changes.
-- **`BUZZ`** runs the motor for *n* ms (≤ 1000), at about 70 % PWM so the
-  motor sees ~3 V.
+- **`BUZZ`** is accepted and ignored: there's no motor.
 - **Firmware-owned states** override what the web app set:
 
 | State | Look |
 |---|---|
-| Starting | rainbow sweep (0.4 s) |
-| Searching for the master | big: slow white pulse; small: off |
-| Pairing mode | big: fast white blink; small: off |
-| Just paired | big: seat colour `flash` + 150 ms buzz |
-| Connected, nothing set yet | big: seat colour at 25 %, solid; small: off |
-| Low battery (< 3.65 V) | a short red double-blink of the big button every 30 s, on top of the current look |
-| Going to sleep | everything fades out over 0.5 s |
+| Starting | red, green, blue (0.45 s) |
+| Searching for the master | a 100 ms white blink every 2 s |
+| Pairing mode | fast white blink |
+| Just paired | seat colour `flash` |
+| Connected, nothing set yet | seat colour, solid |
+| Low battery (< 3.5 V) | a short red double-blink every 30 s, on top of the current look |
+| Going to sleep | fades out over 0.5 s |
 
 ### 3.5 Sleep
 
@@ -261,13 +214,13 @@ most of it).
   - when the master sends `SLEEP`;
   - after **15 min** with no button press and no `LIGHTS` command;
   - after **2 min** without finding a master;
-  - when the battery is below **3.45 V**: after 3 red flashes, to protect the
-    cell (the protection board cuts it at ~2.5–3.0 V anyway).
+  - when the battery is below **3.3 V** (1.1 V per AA) for 10 s: after 3 red
+    flashes. Below that the chip gets less than the ~3 V it needs and would
+    restart at random.
 - **Going to sleep:**
-  1. Fade the LEDs out.
-  2. Drive the data pin low, then set GPIO 20 low.
-  3. Wait until the big button is released (or it wakes straight away).
-  4. Call `esp_deep_sleep_enable_gpio_wakeup(1ULL << 1, ESP_GPIO_WAKEUP_GPIO_LOW)`
+  1. Fade the LED out.
+  2. Wait until the big button is released (or it wakes straight away).
+  3. Call `esp_deep_sleep_enable_gpio_wakeup(1ULL << 1, ESP_GPIO_WAKEUP_GPIO_LOW)`
      and `esp_deep_sleep_start()`.
 - **Waking up:** the big button wakes it. That press is **not** sent as
   `PRESS`; it only starts the controller, which shows the seat colour within
@@ -275,8 +228,7 @@ most of it).
 
 ### 3.6 Stored settings (NVS, namespace `dq`)
 
-`master_mac` (6 bytes), `channel` (u8), `seat` (u8, 1–6), `seat_rgb` (3 bytes),
-`big_leds` (u8, default 4).
+`master_mac` (6 bytes), `channel` (u8), `seat` (u8, 1–6), `seat_rgb` (3 bytes).
 
 ---
 
@@ -487,8 +439,7 @@ firmware is running.
 Run these with the master's serial monitor (Arduino IDE / `pio device monitor`)
 before involving the web app.
 
-1. **Each controller on the bench:** start-up shows the rainbow (every LED
-   works). Every button gives a `P n b` / `R n b` pair, and holding big + 1
+1. **Each controller on the bench:** start-up shows red, green, blue. Every button gives a `P n b` / `R n b` pair, and holding big + 1
    for 3 s enters pairing.
 2. **Latency:** send the master `# latency on`: it then prints a `#` line with
    the time from radio receive to the serial write after each press (should be
@@ -508,10 +459,10 @@ before involving the web app.
    - Switch a controller off and on: same.
    - Close and reopen the browser tab: the controllers drop to "seat colour"
      after 15 s, then come back.
-6. **Sleep:** with the switch on, the current in deep sleep is < 0.2 mA. Big
+6. **Sleep:** the LED is dark (the board's own power light may stay on). Big
    button → connected and lit in < 1.5 s.
-7. **Battery:** from a full charge, a demo loop (lights changing every 2 s, a
-   press every 2 s) runs ≥ 6 h. The low-battery double-blink appears before it
+7. **Battery:** from fresh AAs, a demo loop (lights changing every 2 s, a
+   press every 2 s) runs ≥ 10 h. The low-battery double-blink appears before it
    shuts itself down.
 8. **Safety:** with the switch on, plug USB into the C3 board and check that
    the battery's voltage doesn't rise to 5 V (D1 in place).
@@ -536,11 +487,14 @@ button behaviour above makes sense.
   - True/false and single choice: lit buttons = the options shown (≤ 4).
   - Multiple choice: small buttons toggle, big button submits.
   - Wager: buttons 1–4 = the 0 / 25 / 50 / 100 % stakes.
-- **Lights by phase:** buttons light in the tile colours while a question is
-  open. After answering, the chosen button stays lit and the big button
+- **Lights by phase** (the status LED shows the big button's): white breathing when
+  the big button does something, the seat colour otherwise. After answering it
   flashes the seat colour; only *that* is shown on the TV ("✓ answered"), never
-  the choice. At the reveal, the big button flashes green or red, with a buzz
-  when right.
+  the choice. At the reveal it flashes green, yellow or red.
+- **No lights on the small buttons:** a player can't see on the controller which
+  ones they have ticked (multiple choice) or pressed so far (order). **Echo**
+  shows its sequence only on the small buttons' lights, so it can't be
+  played on these controllers yet.
 - **Questions that can't be played with buttons** are flagged in the question
   registry. These are match, pin, coin catch, and choice/order questions with
   too many options. Before the game starts, the host sees the list and can

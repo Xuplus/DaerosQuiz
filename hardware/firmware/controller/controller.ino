@@ -1,12 +1,10 @@
 // Daero's Quiz — button controller firmware (ESP32-C3).
 // Spec: hardware/CONTROLLERS.md §2–§5. Board: "ESP32C3 Dev Module",
-// "USB CDC On Boot: Enabled". Needs the DQRadio library (../common) and
-// Adafruit NeoPixel; see ../README.md.
+// "USB CDC On Boot: Enabled". Needs the DQRadio library (../common); see ../README.md.
 //
-// One loop at ~1 kHz: buttons → radio in → radio out → state → lights.
+// One loop at ~1 kHz: buttons → radio in → radio out → state → LED.
 // The ESP-NOW callbacks run in the Wi-Fi task, so they only hand data over.
 
-#include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <dq_radio.h>
@@ -19,15 +17,13 @@
 
 using namespace dq;
 
-constexpr uint16_t FW_VERSION = 100;  // 1.0.0
+constexpr uint16_t FW_VERSION = 110;  // 1.1.0
 
 // ---- Pins (§2.2) ----
 constexpr uint8_t PIN_BIG = 1;  // external 10k pull-up; wakes from deep sleep
 constexpr uint8_t PIN_SMALL[SMALL_BUTTONS] = {3, 4, 5, 6};
 constexpr uint8_t PIN_BATTERY = 0;  // ADC1_CH0, ½ divider
-constexpr uint8_t PIN_LEDS = 10;
-constexpr uint8_t PIN_MOTOR = 7;
-constexpr uint8_t PIN_LED_POWER = 20;
+constexpr uint8_t PIN_LED[3] = {7, 10, 20};  // red, green, blue; the long leg goes to GND
 
 // ---- Timing (§3) ----
 constexpr uint32_t HELLO_EVERY_MS = 2000;
@@ -47,15 +43,11 @@ constexpr uint32_t SEND_TIMEOUT_MS = 30;
 
 // ---- Battery (§3.4, §3.5) ----
 constexpr uint16_t USB_POWERED_BELOW_MV = 2500;  // no battery: don't act on it
-constexpr uint16_t LOW_BATTERY_MV = 3650;
-constexpr uint16_t EMPTY_BATTERY_MV = 3450;
+// 3 AAs, alkaline or rechargeable. Below EMPTY (1.1 V each), the diode and the
+// regulator leave the chip less than the ~3 V it needs.
+constexpr uint16_t LOW_BATTERY_MV = 3500;  // same in shared/controllerSerial.ts
+constexpr uint16_t EMPTY_BATTERY_MV = 3300;
 constexpr uint8_t EMPTY_READINGS = 10;  // seconds below EMPTY in a row
-
-// ---- Look ----
-constexpr uint32_t MAX_LED_MA = 200;
-constexpr uint8_t MOTOR_DUTY = 178;  // ~70 % of 8 bits: the motor sees ~3 V
-constexpr uint8_t MAX_BIG_LEDS = 6;
-constexpr uint8_t MIN_BIG_LEDS = 1;
 
 enum class Mode : uint8_t { Pairing, Searching, Connected };
 
@@ -66,7 +58,6 @@ uint8_t masterMac[6];
 uint8_t channel = 1;
 uint8_t seat = 0;
 Rgb seatRgb = {255, 255, 255};
-uint8_t bigLeds = 4;
 
 // ---- State ----
 Mode mode = Mode::Searching;
@@ -92,8 +83,9 @@ uint16_t txSeq = 0;
 bool haveRxSeq = false;
 uint16_t rxSeq = 0;
 
-// What the web app set; `appSet` = a LIGHTS since connecting.
-GroupState app[GROUPS];
+// What the web app set; `appSet` = a LIGHTS since connecting. There's one LED,
+// and it shows the big button's group: the small buttons have no lights.
+GroupState app;
 bool appSet = false;
 uint32_t pairedFlashAt = 0;  // "just paired" flash
 bool showPairedFlash = false;
@@ -102,11 +94,7 @@ uint16_t batteryMv = 0;
 uint32_t lastBatteryAt = 0;
 uint8_t emptyReadings = 0;
 
-uint32_t buzzUntil = 0;
 uint32_t lastFrame = 0;
-
-Adafruit_NeoPixel strip;
-Rgb frame[MAX_BIG_LEDS + SMALL_BUTTONS];
 
 const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -263,11 +251,9 @@ void loadSettings() {
   seat = prefs.getUChar("seat", 0);
   uint8_t rgb[3];
   if (prefs.getBytes("seat_rgb", rgb, 3) == 3) seatRgb = {rgb[0], rgb[1], rgb[2]};
-  bigLeds = prefs.getUChar("big_leds", 4);
   prefs.end();
   if (channel < 1 || channel > 13) channel = 1;
   if (seat < 1 || seat > MAX_SEATS) paired = false;
-  if (bigLeds < MIN_BIG_LEDS || bigLeds > MAX_BIG_LEDS) bigLeds = 4;
 }
 
 void saveChannel(uint8_t ch) {
@@ -405,7 +391,6 @@ void handlePacket(const RxPacket& p, uint32_t now) {
     Serial.printf("# paired to seat %u\n", seat);
     showPairedFlash = true;
     pairedFlashAt = now;
-    buzzUntil = now + 150;
     connected(now);
     return;
   }
@@ -434,20 +419,14 @@ void handlePacket(const RxPacket& p, uint32_t now) {
   switch (type) {
     case T_LIGHTS: {
       const Lights& l = *reinterpret_cast<const Lights*>(p.data);
-      if (!appSet) {  // start from the "nothing set" look, so `keep` keeps that
-        for (int i = 0; i < GROUPS; i++) app[i] = {{0, 0, 0}, FX_SOLID, now};
-        app[0].rgb = scaled(seatRgb, 64);
-      }
-      for (int i = 0; i < GROUPS; i++) applyGroup(app[i], l.group[i], now);
+      if (!appSet) app = {seatRgb, FX_SOLID, now};  // the "nothing set" look, so `keep` keeps that
+      applyGroup(app, l.group[0], now);
       appSet = true;
       lastActivity = now;
       break;
     }
-    case T_BUZZ: {
-      const Buzz& b = *reinterpret_cast<const Buzz*>(p.data);
-      buzzUntil = now + (b.ms > 1000 ? 1000 : b.ms);
+    case T_BUZZ:  // no motor
       break;
-    }
     case T_SLEEP:
       goToSleep("asked by the master");
       break;
@@ -484,70 +463,38 @@ void pollButtons(uint32_t now) {
   }
 }
 
-// ---------------------------------------------------------------- lights
+// ---------------------------------------------------------------- status LED
 
-void fill(Rgb c, int from, int to) {
-  for (int i = from; i < to; i++) frame[i] = c;
+constexpr Rgb DARK = {0, 0, 0};
+
+void show(Rgb c) {
+  const uint8_t v[3] = {c.r, c.g, c.b};
+  for (uint8_t i = 0; i < 3; i++) ledcWrite(PIN_LED[i], dutyOf(v[i]));
 }
 
-void show(uint16_t scale = 256) {
-  const int n = bigLeds + SMALL_BUTTONS;
-  const uint16_t cap = capScale(frame, n, MAX_LED_MA);
-  const uint32_t s = (uint32_t)scale * cap >> 8;
-  for (int i = 0; i < n; i++) {
-    const Rgb c = scaled(frame[i], s);
-    strip.setPixelColor(i, c.r, c.g, c.b);
-  }
-  strip.show();
-}
-
-/** Builds the frame for this moment (§3.4's table): the firmware's own looks win over the app's. */
-void render(uint32_t now) {
-  const int n = bigLeds + SMALL_BUTTONS;
-  fill({0, 0, 0}, 0, n);
-  if (mode == Mode::Pairing) {
-    fill((now / 100) % 2 ? Rgb{0, 0, 0} : Rgb{255, 255, 255}, 0, bigLeds);
-  } else if (mode == Mode::Searching) {
-    const uint8_t l = effectLevel(FX_PULSE, (now - modeSince) / 2);  // a 2 s breath
-    fill(scaled({120, 120, 120}, l), 0, bigLeds);
-  } else if (showPairedFlash && now - pairedFlashAt < 6 * FLASH_MS) {
-    fill(groupColour({seatRgb, FX_FLASH, pairedFlashAt}, now), 0, bigLeds);
-  } else if (!appSet) {
-    showPairedFlash = false;
-    fill(scaled(seatRgb, 64), 0, bigLeds);
-  } else {
-    fill(groupColour(app[0], now), 0, bigLeds);
-    for (int i = 0; i < SMALL_BUTTONS; i++) frame[bigLeds + i] = groupColour(app[1 + i], now);
-  }
+/** The LED at this moment (§3.4's table): the firmware's own looks win over the app's. */
+Rgb look(uint32_t now) {
   // Low battery: a red double-blink every 30 s, over whatever is showing.
   if (batteryMv >= USB_POWERED_BELOW_MV && batteryMv < LOW_BATTERY_MV) {
     const uint32_t t = now % 30000;
-    if (t < 120 || (t >= 240 && t < 360)) fill({255, 0, 0}, 0, bigLeds);
+    if (t < 120 || (t >= 240 && t < 360)) return {255, 0, 0};
+    if (t < 480) return DARK;  // so the blinks stand out from a lit LED
   }
+  if (mode == Mode::Pairing) return (now / 100) % 2 ? DARK : Rgb{255, 255, 255};
+  if (mode == Mode::Searching) return searchBlink(now - modeSince) ? Rgb{255, 255, 255} : DARK;
+  if (showPairedFlash && now - pairedFlashAt < 6 * FLASH_MS) return groupColour({seatRgb, FX_FLASH, pairedFlashAt}, now);
+  showPairedFlash = false;
+  return appSet ? groupColour(app, now) : seatRgb;
 }
 
-void rainbow() {
-  const int n = bigLeds + SMALL_BUTTONS;
-  const uint32_t start = millis();
-  for (uint32_t t = 0; t < 400; t = millis() - start) {
-    for (int i = 0; i < n; i++) {
-      const uint32_t c = strip.ColorHSV((uint16_t)(65536UL * t / 400 + 65536UL * i / n));
-      frame[i] = {(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c};
-    }
-    show();
-    delay(FRAME_MS);
+/** Red, green, blue: shows that all three are wired, and to the right pins. */
+void selfTest() {
+  constexpr Rgb colours[] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+  for (Rgb c : colours) {
+    show(c);
+    delay(150);
   }
-}
-
-// ---------------------------------------------------------------- motor
-
-void runMotor(uint32_t now) {
-  static bool on = false;
-  const bool want = reached(buzzUntil, now + 1);  // buzzUntil is still ahead
-  if (want != on) {
-    ledcWrite(PIN_MOTOR, want ? MOTOR_DUTY : 0);
-    on = want;
-  }
+  show(DARK);
 }
 
 // ---------------------------------------------------------------- battery
@@ -556,16 +503,14 @@ void readBattery(uint32_t now) {
   if (now - lastBatteryAt < 1000 && lastBatteryAt) return;
   lastBatteryAt = now;
   const uint16_t mv = analogReadMilliVolts(PIN_BATTERY) * 2;
-  // Smoothed, so an LED flash's sag doesn't count as an empty battery.
+  // Smoothed, so a short sag while sending doesn't count as an empty battery.
   batteryMv = batteryMv ? (uint16_t)((batteryMv * 7 + mv) / 8) : mv;
   if (batteryMv >= USB_POWERED_BELOW_MV && batteryMv < EMPTY_BATTERY_MV) {
     if (++emptyReadings >= EMPTY_READINGS) {
-      for (int i = 0; i < 3; i++) {  // 3 red flashes, then off to save the cell
-        fill({255, 0, 0}, 0, bigLeds + SMALL_BUTTONS);
-        show();
+      for (int i = 0; i < 3; i++) {  // 3 red flashes, then off
+        show({255, 0, 0});
         delay(200);
-        fill({0, 0, 0}, 0, bigLeds + SMALL_BUTTONS);
-        show();
+        show(DARK);
         delay(200);
       }
       goToSleep("battery empty");
@@ -581,17 +526,10 @@ void goToSleep(const char* why) {
   Serial.printf("# sleep: %s\n", why);
   const uint32_t start = millis();
   for (uint32_t t = 0; t < 500; t = millis() - start) {  // fade out over 0.5 s
-    render(millis());
-    show((uint16_t)(256 * (500 - t) / 500));
+    show(scaled(look(millis()), (uint16_t)(256 * (500 - t) / 500)));
     delay(FRAME_MS);
   }
-  fill({0, 0, 0}, 0, bigLeds + SMALL_BUTTONS);
-  show();
-  ledcWrite(PIN_MOTOR, 0);
-  // Data low before LED power off, or the chain runs half-powered from the data pin.
-  pinMode(PIN_LEDS, OUTPUT);
-  digitalWrite(PIN_LEDS, LOW);
-  digitalWrite(PIN_LED_POWER, LOW);
+  show(DARK);
   while (digitalRead(PIN_BIG) == LOW) delay(10);  // or it wakes straight away
   delay(50);
   Serial.flush();
@@ -600,7 +538,7 @@ void goToSleep(const char* why) {
 }
 
 // ---------------------------------------------------------------- USB debug
-// Over the C3's own USB serial (§8): info, big_leds N, pair, forget, sleep.
+// Over the C3's own USB serial (§8): info, pair, forget, sleep.
 
 void printInfo() {
   char mac[18] = "-";
@@ -608,25 +546,13 @@ void printInfo() {
     snprintf(mac, sizeof mac, "%02X:%02X:%02X:%02X:%02X:%02X", masterMac[0], masterMac[1], masterMac[2],
              masterMac[3], masterMac[4], masterMac[5]);
   static const char* names[] = {"pairing", "searching", "connected"};
-  Serial.printf("# fw %u, %s, seat %u, master %s, channel %u, big_leds %u, battery %u mV, presses %lu\n", FW_VERSION,
-                names[(int)mode], seat, mac, channel, bigLeds, batteryMv, (unsigned long)pressCount);
+  Serial.printf("# fw %u, %s, seat %u, master %s, channel %u, battery %u mV, presses %lu\n", FW_VERSION,
+                names[(int)mode], seat, mac, channel, batteryMv, (unsigned long)pressCount);
 }
 
 void serialCommand(char* line, uint32_t now) {
   if (!strcmp(line, "info")) {
     printInfo();
-  } else if (!strncmp(line, "big_leds ", 9)) {
-    const int n = atoi(line + 9);
-    if (n < MIN_BIG_LEDS || n > MAX_BIG_LEDS) {
-      Serial.printf("# big_leds is %d–%d\n", MIN_BIG_LEDS, MAX_BIG_LEDS);
-      return;
-    }
-    prefs.begin("dq", false);
-    prefs.putUChar("big_leds", (uint8_t)n);
-    prefs.end();
-    Serial.println("# saved; restarting");
-    Serial.flush();
-    ESP.restart();
   } else if (!strcmp(line, "pair")) {
     startPairing(now);
   } else if (!strcmp(line, "forget")) {
@@ -636,7 +562,7 @@ void serialCommand(char* line, uint32_t now) {
   } else if (!strcmp(line, "sleep")) {
     goToSleep("asked over USB");
   } else if (*line) {
-    Serial.println("# commands: info, big_leds N, pair, forget, sleep");
+    Serial.println("# commands: info, pair, forget, sleep");
   }
 }
 
@@ -666,22 +592,16 @@ void setup() {
 
   pinMode(PIN_BIG, INPUT);  // external pull-up
   for (uint8_t p : PIN_SMALL) pinMode(p, INPUT_PULLUP);
-  pinMode(PIN_LED_POWER, OUTPUT);
-  digitalWrite(PIN_LED_POWER, HIGH);
-  ledcAttach(PIN_MOTOR, 20000, 8);
-  ledcWrite(PIN_MOTOR, 0);
+  for (uint8_t p : PIN_LED) ledcAttach(p, 5000, 8);
+  show(DARK);
   analogSetPinAttenuation(PIN_BATTERY, ADC_11db);
 
   loadSettings();
-  strip.updateType(NEO_GRB + NEO_KHZ800);
-  strip.updateLength(bigLeds + SMALL_BUTTONS);
-  strip.setPin(PIN_LEDS);
-  strip.begin();
 
   const uint32_t now = millis();
   buttons.begin(readButtons(), now);  // the wake-up press isn't sent
   readBattery(now);
-  rainbow();
+  selfTest();
 
   rxQueue = xQueueCreate(16, sizeof(RxPacket));
   WiFi.mode(WIFI_STA);
@@ -720,15 +640,13 @@ void loop() {
     case Mode::Connected: runConnected(now); break;
   }
   pumpOutbox(now);
-  runMotor(now);
   readBattery(now);
   readSerial(now);
 
   if (mode == Mode::Connected && now - lastActivity >= IDLE_SLEEP_MS) goToSleep("15 min idle");
   if (now - lastFrame >= FRAME_MS) {
     lastFrame = now;
-    render(now);
-    show();
+    show(look(now));
   }
   vTaskDelay(1);  // ~1 kHz, and the idle task gets to run
 }
