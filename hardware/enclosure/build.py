@@ -36,7 +36,7 @@ SW_LEG_HOLE = 1.3
 LED_D = 5.0            # 5 mm LED: the dome
 LED_RIM = 5.8          # …the rim at its base
 LED_H = 8.6            # …height, without the legs
-LED_PITCH = 1.27       # …between its four legs
+LED_PITCH = 2.54       # …between its two legs
 LED_GAP = 0.4          # hole in the case, wider than the dome by this
 
 HOLDER = (48.0, 58.0, 15.0)     # open 3xAA holder, cells side by side (w, l, h)

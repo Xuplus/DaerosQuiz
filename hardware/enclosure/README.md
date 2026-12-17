@@ -48,11 +48,11 @@ the button in the middle and at each edge.
 | 5 × 6×6×5 mm tactile switch, 4 pins | one per button |
 | ESP32-C3 SuperMini | 22.5 × 18 mm |
 | Open 3×AA holder with wires, cells side by side | about 58 × 48 × 15 mm |
-| 5 mm RGB LED, **common cathode**, 4 legs | the status light. Diffused (milky) mixes the colours better. Not the common *anode* kind, nor an addressable one |
+| 5 mm LED, any colour | the status light. An ordinary one with two legs |
 | Mini rocker switch, KCD11 (10 × 15 mm) | the power switch; snaps into the case |
 | Stripboard (copper strips), 9 strips × 7 holes | 23 × 18 mm, cut from a bigger piece |
 | Schottky diode, 1N5817 (the kind with wires) | between the batteries and the board |
-| Resistors: 2 × 220 kΩ, 10 kΩ, 330 Ω, 2 × 100 Ω | ¼ W |
+| Resistors: 2 × 220 kΩ, 10 kΩ, 220 Ω | ¼ W. The 220 Ω is for the LED: anything from 100 to 330 Ω works |
 | Capacitor, 100 nF ceramic | steadies the battery reading |
 | 4 × M3 × 12 countersunk screws | they cut their own thread |
 | Thin stranded wire, heat-shrink tube, glue, double-sided foam tape | |
@@ -88,16 +88,13 @@ open `assembly.blend`.
 | white | button ◆ | ESP32 **4** |
 | purple | button ● | ESP32 **5** |
 | brown | button ■ | ESP32 **6** |
-| red | LED's red leg, through 330 Ω | ESP32 **7** |
-| green | LED's green leg, through 100 Ω | ESP32 **10** |
-| blue | LED's blue leg, through 100 Ω | ESP32 **20** |
-| black | stripboard row 6 | ◆, then ■, ●, ▲, the big button and the LED's longest leg |
+| blue | LED's long leg, through 220 Ω | ESP32 **10** |
+| black | stripboard row 6 | ◆, then ■, ●, ▲, the big button and the LED's short leg |
 
 - **The ESP32's pins:** go by the names printed on the board. Most pinout drawings
   online show its underside, with left and right swapped.
-- **The LED's legs:** the longest one is ground. Red is alone on one side of it; green and
-  blue are on the other, green usually next to it. If the switch-on test shows
-  red, blue, green, swap those two wires.
+- **The LED's legs:** the short one is ground (its rim is flat on that side). The wrong
+  way round it just stays dark, and nothing breaks.
 - **Switches:** the legs are joined in pairs inside. Two legs that are diagonal from
   each other always work.
 - **The diode stays:** without it, plugging the board into USB would push 5 V into the
@@ -119,13 +116,12 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
 2. **Stripboard:** solder the diode, the 220 kΩ and 10 kΩ resistors and the capacitor.
 3. **Deck, front side:** push the five switches in flat. A drop of glue holds each
    one. Keep glue out of the gaps: the tongue under each switch has to bend.
-   Then stand the LED in its slot in the corner, its longest leg second from the
-   end nearest you, with a drop of glue under its rim.
+   Then stand the LED in its slot in the corner, its long leg nearest you, with a
+   drop of glue under its rim.
 
    ![The front of the deck](render/deck_top.jpg)
-4. **LED, back side:** solder a resistor to each of the three short legs, 330 Ω on red
-   and 100 Ω on green and blue, then a wire to each. Cover the bare legs with
-   heat-shrink tube: they're only 1 mm apart.
+4. **LED, back side:** solder the 220 Ω resistor to the long leg, then a wire to the
+   resistor. Cover the bare leg with heat-shrink tube.
 5. **Deck, back side:** stick down the ESP32 (USB towards the batteries) and the
    stripboard (foam tape, so its copper touches nothing). Solder the rest of the
    wires. Be quick at the switches, because PLA softens, and leave the wires
@@ -133,7 +129,7 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
 6. **Batteries:** glue the holder to its two pads, open side out, over the wires.
 7. **Power switch:** pass its two wires through the hole in the case from inside, solder
    them to the switch, and leave it hanging outside for now.
-8. **Test it now:** at switch-on the LED shows red, green, blue. Then try every button.
+8. **Test it now:** at switch-on the LED lights up for half a second, then blinks. Then try every button.
 9. Lay the case face down on a towel, drop in the five **buttons** (each shape in
    its place), then the deck, guiding the LED into its hole. Click the power
    switch in from outside.
@@ -147,14 +143,15 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
 | LED | Meaning |
 |---|---|
 | dark | off, or asleep (press the big button) |
-| red, green, blue | just switched on |
-| a short white blink every 2 s | not connected: looking for the USB receiver |
-| fast white blinking | ready to be paired |
-| the seat's colour, steady | connected |
-| white, breathing | press the big button (to join, send, buzz…) |
-| the seat's colour, three flashes | answer received |
-| green, yellow or red after a question | right, partly right, wrong |
-| two red blinks every 30 s | the batteries are running low |
+| lit for half a second | just switched on |
+| a short blink every 2 s | not connected: looking for the USB receiver |
+| fast blinking (5 a second) | ready to be paired |
+| steady | connected |
+| steady, but dim | connected, and it's someone else's turn |
+| breathing | press the big button (to join, send, buzz…) |
+| slower blinking (2 a second) | your turn (Buzz in) |
+| three flashes | answer received. Also when the right answer is shown: look at the TV for who was right |
+| goes dark, two short blinks, every 30 s | the batteries are running low |
 
 ## How the buttons work
 

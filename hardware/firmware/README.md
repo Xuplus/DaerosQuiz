@@ -15,13 +15,15 @@ it to the hardware.
 
 ## What you need
 
-- **Arduino-ESP32 core 3.x** (tested with 3.3.10, ESP-IDF 5.5).
+- **Arduino-ESP32 core 3.x** (3.3.10, ESP-IDF 5.5, is the one it's written for).
+  Controller firmware 1.2.0 (one-colour LED) has passed the native tests but
+  **hasn't been compiled with the ESP32 tools or run on a board yet**.
 - The **DQRadio** library from `common/`.
 
 ## Building with arduino-cli
 
 ```bash
-arduino-cli core install esp32:esp32
+arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
 ```
 
 Then, from this folder:
@@ -47,7 +49,9 @@ C3's own USB), the master is `esp32:esp32:esp32` ("ESP32 Dev Module").
 
 ## Building with the Arduino IDE
 
-1. Install the "esp32" boards (Espressif, 3.x).
+1. Install the "esp32" boards (Espressif, 3.x) in the Boards Manager. If they
+   aren't listed, add this in Preferences → Additional boards manager URLs:
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 2. Copy the `common` folder into your sketchbook's `libraries` folder, renamed
    to `DQRadio` (or make a link to it). The sketches include `<dq_radio.h>`.
 3. Open `controller/controller.ino`, pick **ESP32C3 Dev Module**, set **USB CDC
@@ -64,17 +68,30 @@ If you change `common/dq_radio.h`, copy it again (a link avoids that).
 
 It needs only `g++`.
 
+## Trying a controller board on its own
+
+No receiver, batteries or wiring needed, just the ESP32-C3 and a USB cable:
+
+1. Flash `controller/` and open the serial monitor at 115200. If the upload can't
+   find the board, hold **BOOT** while plugging it in.
+2. Type `info` (line ending: New Line). It answers
+   `# fw 120, pairing, seat 0, master -, …`.
+3. Join pin **1** to **G** with a wire: it prints `# press 0 (1)`. Pins 3, 4, 5 and
+   6 are buttons 1 to 4.
+4. With an LED (long leg to pin **10** through 220 Ω, short leg to **G**): lit for
+   half a second when it starts, then fast blinking (ready to pair).
+
 ## First run
 
 1. Flash the master and open its serial monitor at 115200. It prints
    `HELLO DQM 1 100 <channel> <mac>`. Type `SEATS?` to see the seats.
 2. Flash a controller. Never paired, it starts pairing on its own (a fast
-   white blink).
+   blink).
 3. Open a pairing window on the master: type `PAIR 1`, or press its **BOOT**
    button (the next empty seat). The master prints `PAIRED 1 <mac>`, and the
-   controller flashes its seat colour.
+   controller's LED flashes three times.
 4. Press its buttons: the master prints `P 1 B`, `R 1 B`, `P 1 2`…
-5. Try `L 1 3e8ef7:p 0 0 0 0` (the LED breathes in blue).
+5. Try `L 1 3e8ef7:p 0 0 0 0` (the LED breathes).
 
 Then use the presenter page (🎮 → 🔌 Connect controllers) as usual.
 
@@ -101,6 +118,9 @@ line: the time from the radio to the serial write.
 
 - The C3's battery reading is ignored below 2.5 V (it's on USB with no
   battery), and sent as `0`, which the web app shows as "no reading".
+- **Testing a bare board:** plugged into a computer, a controller doesn't go to
+  sleep by itself and ignores the battery reading, so it works with nothing
+  wired to it. Joining pin 1, 3, 4, 5 or 6 to G with a wire is a button press.
 - A controller that loses the master for 5 s goes back to searching; after
   2 min without one it sleeps. Press the big button to wake it.
 - The master sends each controller its whole look in every `LIGHTS` packet

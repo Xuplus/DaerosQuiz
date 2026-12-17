@@ -17,13 +17,13 @@
 
 using namespace dq;
 
-constexpr uint16_t FW_VERSION = 110;  // 1.1.0
+constexpr uint16_t FW_VERSION = 120;  // 1.2.0
 
 // ---- Pins (§2.2) ----
-constexpr uint8_t PIN_BIG = 1;  // external 10k pull-up; wakes from deep sleep
+constexpr uint8_t PIN_BIG = 1;  // external 10k pull-up too; wakes from deep sleep
 constexpr uint8_t PIN_SMALL[SMALL_BUTTONS] = {3, 4, 5, 6};
 constexpr uint8_t PIN_BATTERY = 0;  // ADC1_CH0, ½ divider
-constexpr uint8_t PIN_LED[3] = {7, 10, 20};  // red, green, blue; the long leg goes to GND
+constexpr uint8_t PIN_LED = 10;  // through a resistor to the long leg; the short one goes to GND
 
 // ---- Timing (§3) ----
 constexpr uint32_t HELLO_EVERY_MS = 2000;
@@ -57,7 +57,6 @@ bool paired = false;
 uint8_t masterMac[6];
 uint8_t channel = 1;
 uint8_t seat = 0;
-Rgb seatRgb = {255, 255, 255};
 
 // ---- State ----
 Mode mode = Mode::Searching;
@@ -83,8 +82,8 @@ uint16_t txSeq = 0;
 bool haveRxSeq = false;
 uint16_t rxSeq = 0;
 
-// What the web app set; `appSet` = a LIGHTS since connecting. There's one LED,
-// and it shows the big button's group: the small buttons have no lights.
+// What the web app set; `appSet` = a LIGHTS since connecting. There's one LED, of
+// one colour, and it shows the big button's group: the small ones have no lights.
 GroupState app;
 bool appSet = false;
 uint32_t pairedFlashAt = 0;  // "just paired" flash
@@ -207,10 +206,23 @@ void addPeer(const uint8_t* mac) {
 
 void setChannel(uint8_t ch) { esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE); }
 
+/** Plugged into a computer (a charger doesn't count). */
+bool onUsb() {
+#if ARDUINO_USB_CDC_ON_BOOT
+  return Serial.isPlugged();
+#else
+  return false;
+#endif
+}
+
+/** Whether the battery reading means anything: without batteries the pin may just float. */
+bool onBattery() { return batteryMv >= USB_POWERED_BELOW_MV && !onUsb(); }
+bool batteryLow() { return onBattery() && batteryMv < LOW_BATTERY_MV; }
+
 uint8_t helloFlags() {
   uint8_t f = 0;
   if (woke) f |= F_WOKE;
-  if (batteryMv >= USB_POWERED_BELOW_MV && batteryMv < LOW_BATTERY_MV) f |= F_LOW_BATTERY;
+  if (batteryLow()) f |= F_LOW_BATTERY;
   if (mode == Mode::Pairing) f |= F_PAIRING;
   if (!appSet) f |= F_FRESH;
   return f;
@@ -220,7 +232,7 @@ void sendHello(uint32_t now) {
   Hello p;
   header(p.h, T_HELLO, ++txSeq);
   p.fw = FW_VERSION;
-  p.battMv = batteryMv >= USB_POWERED_BELOW_MV ? batteryMv : 0;  // 0: no battery (on USB)
+  p.battMv = onBattery() ? batteryMv : 0;  // 0: no battery (on USB)
   p.flags = helloFlags();
   p.held = buttons.held();
   queuePacket(masterMac, &p, sizeof p, 0);
@@ -249,8 +261,6 @@ void loadSettings() {
   paired = prefs.getBytes("master_mac", masterMac, 6) == 6;
   channel = prefs.getUChar("channel", 1);
   seat = prefs.getUChar("seat", 0);
-  uint8_t rgb[3];
-  if (prefs.getBytes("seat_rgb", rgb, 3) == 3) seatRgb = {rgb[0], rgb[1], rgb[2]};
   prefs.end();
   if (channel < 1 || channel > 13) channel = 1;
   if (seat < 1 || seat > MAX_SEATS) paired = false;
@@ -267,14 +277,12 @@ void saveChannel(uint8_t ch) {
 void savePairing(const uint8_t* mac, const Welcome& w) {
   memcpy(masterMac, mac, 6);
   seat = w.seat;
-  seatRgb = {w.rgb[0], w.rgb[1], w.rgb[2]};
   channel = w.channel;
   paired = true;
   prefs.begin("dq", false);
   prefs.putBytes("master_mac", masterMac, 6);
   prefs.putUChar("channel", channel);
   prefs.putUChar("seat", seat);
-  prefs.putBytes("seat_rgb", w.rgb, 3);
   prefs.end();
 }
 
@@ -282,7 +290,6 @@ void forgetPairing() {
   prefs.begin("dq", false);
   prefs.remove("master_mac");
   prefs.remove("seat");
-  prefs.remove("seat_rgb");
   prefs.end();
   if (paired) esp_now_del_peer(masterMac);
   paired = false;
@@ -325,8 +332,11 @@ void connected(uint32_t now) {
 
 void goToSleep(const char* why);
 
+// Plugged into a computer, it never goes to sleep by itself: that would cut its
+// serial port in the middle of a test.
+
 void runSearching(uint32_t now) {
-  if (now - modeSince >= SEARCH_GIVE_UP_MS) return goToSleep("no master");
+  if (now - modeSince >= SEARCH_GIVE_UP_MS && !onUsb()) return goToSleep("no master");
   if (searchPaused) {
     if (now - searchStepAt < SCAN_PAUSE_MS) return;
     searchPaused = false;
@@ -346,7 +356,7 @@ void runSearching(uint32_t now) {
 }
 
 void runPairing(uint32_t now) {
-  if (now - modeSince >= PAIR_GIVE_UP_MS) {
+  if (now - modeSince >= PAIR_GIVE_UP_MS && (paired || !onUsb())) {
     Serial.println("# pairing timed out");
     if (paired) return startSearching(now);
     return goToSleep("not paired");
@@ -403,9 +413,8 @@ void handlePacket(const RxPacket& p, uint32_t now) {
     haveRxSeq = true;
     rxSeq = seq;
     if (mode == Mode::Pairing) return;
-    if (w.seat >= 1 && w.seat <= MAX_SEATS && (w.seat != seat || memcmp(w.rgb, &seatRgb, 3))) {
-      // The master moved us (or changed the colour): remember it.
-      savePairing(p.mac, w);
+    if (w.seat >= 1 && w.seat <= MAX_SEATS && w.seat != seat) {
+      savePairing(p.mac, w);  // the master moved us: remember it
     }
     uint8_t ch = 0;
     esp_wifi_get_channel(&ch, nullptr);
@@ -419,7 +428,7 @@ void handlePacket(const RxPacket& p, uint32_t now) {
   switch (type) {
     case T_LIGHTS: {
       const Lights& l = *reinterpret_cast<const Lights*>(p.data);
-      if (!appSet) app = {seatRgb, FX_SOLID, now};  // the "nothing set" look, so `keep` keeps that
+      if (!appSet) app = {{255, 255, 255}, FX_SOLID, now};  // the "nothing set" look, so `keep` keeps that
       applyGroup(app, l.group[0], now);
       appSet = true;
       lastActivity = now;
@@ -465,36 +474,26 @@ void pollButtons(uint32_t now) {
 
 // ---------------------------------------------------------------- status LED
 
-constexpr Rgb DARK = {0, 0, 0};
-
-void show(Rgb c) {
-  const uint8_t v[3] = {c.r, c.g, c.b};
-  for (uint8_t i = 0; i < 3; i++) ledcWrite(PIN_LED[i], dutyOf(v[i]));
-}
+void show(uint8_t level) { ledcWrite(PIN_LED, dutyOf(level)); }
 
 /** The LED at this moment (§3.4's table): the firmware's own looks win over the app's. */
-Rgb look(uint32_t now) {
-  // Low battery: a red double-blink every 30 s, over whatever is showing.
-  if (batteryMv >= USB_POWERED_BELOW_MV && batteryMv < LOW_BATTERY_MV) {
-    const uint32_t t = now % 30000;
-    if (t < 120 || (t >= 240 && t < 360)) return {255, 0, 0};
-    if (t < 480) return DARK;  // so the blinks stand out from a lit LED
+uint8_t look(uint32_t now) {
+  if (batteryLow()) {
+    const int l = lowBatteryLevel(now);
+    if (l >= 0) return (uint8_t)l;
   }
-  if (mode == Mode::Pairing) return (now / 100) % 2 ? DARK : Rgb{255, 255, 255};
-  if (mode == Mode::Searching) return searchBlink(now - modeSince) ? Rgb{255, 255, 255} : DARK;
-  if (showPairedFlash && now - pairedFlashAt < 6 * FLASH_MS) return groupColour({seatRgb, FX_FLASH, pairedFlashAt}, now);
+  if (mode == Mode::Pairing) return (now / 100) % 2 ? 0 : 255;
+  if (mode == Mode::Searching) return searchBlink(now - modeSince) ? 255 : 0;
+  if (showPairedFlash && now - pairedFlashAt < 6 * FLASH_MS) return effectLevel(FX_FLASH, now - pairedFlashAt);
   showPairedFlash = false;
-  return appSet ? groupColour(app, now) : seatRgb;
+  return appSet ? groupLevel(app, now) : 255;
 }
 
-/** Red, green, blue: shows that all three are wired, and to the right pins. */
+/** Lit for half a second: it's on, and the LED works. */
 void selfTest() {
-  constexpr Rgb colours[] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
-  for (Rgb c : colours) {
-    show(c);
-    delay(150);
-  }
-  show(DARK);
+  show(255);
+  delay(500);
+  show(0);
 }
 
 // ---------------------------------------------------------------- battery
@@ -505,12 +504,12 @@ void readBattery(uint32_t now) {
   const uint16_t mv = analogReadMilliVolts(PIN_BATTERY) * 2;
   // Smoothed, so a short sag while sending doesn't count as an empty battery.
   batteryMv = batteryMv ? (uint16_t)((batteryMv * 7 + mv) / 8) : mv;
-  if (batteryMv >= USB_POWERED_BELOW_MV && batteryMv < EMPTY_BATTERY_MV) {
+  if (onBattery() && batteryMv < EMPTY_BATTERY_MV) {
     if (++emptyReadings >= EMPTY_READINGS) {
-      for (int i = 0; i < 3; i++) {  // 3 red flashes, then off
-        show({255, 0, 0});
+      for (int i = 0; i < 3; i++) {  // 3 slow flashes, then off
+        show(255);
         delay(200);
-        show(DARK);
+        show(0);
         delay(200);
       }
       goToSleep("battery empty");
@@ -526,10 +525,10 @@ void goToSleep(const char* why) {
   Serial.printf("# sleep: %s\n", why);
   const uint32_t start = millis();
   for (uint32_t t = 0; t < 500; t = millis() - start) {  // fade out over 0.5 s
-    show(scaled(look(millis()), (uint16_t)(256 * (500 - t) / 500)));
+    show((uint8_t)(look(millis()) * (500 - t) / 500));
     delay(FRAME_MS);
   }
-  show(DARK);
+  show(0);
   while (digitalRead(PIN_BIG) == LOW) delay(10);  // or it wakes straight away
   delay(50);
   Serial.flush();
@@ -590,10 +589,10 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // never wait for a USB host that isn't there
 #endif
 
-  pinMode(PIN_BIG, INPUT);  // external pull-up
+  pinMode(PIN_BIG, INPUT_PULLUP);  // so a bare board reads "not pressed" as well
   for (uint8_t p : PIN_SMALL) pinMode(p, INPUT_PULLUP);
-  for (uint8_t p : PIN_LED) ledcAttach(p, 5000, 8);
-  show(DARK);
+  ledcAttach(PIN_LED, 5000, 8);
+  show(0);
   analogSetPinAttenuation(PIN_BATTERY, ADC_11db);
 
   loadSettings();
@@ -643,7 +642,7 @@ void loop() {
   readBattery(now);
   readSerial(now);
 
-  if (mode == Mode::Connected && now - lastActivity >= IDLE_SLEEP_MS) goToSleep("15 min idle");
+  if (mode == Mode::Connected && now - lastActivity >= IDLE_SLEEP_MS && !onUsb()) goToSleep("15 min idle");
   if (now - lastFrame >= FRAME_MS) {
     lastFrame = now;
     show(look(now));

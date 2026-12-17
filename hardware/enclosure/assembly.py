@@ -59,17 +59,17 @@ def leg(i, signal):
     return Vector((x + (-2.25 if signal else 2.25), y + (3.25 if signal else -3.25), LEG_Z))
 
 
-# The LED's legs, from the end near the player: red, the long one (ground), green, blue.
-# Red, green and blue each get a resistor right at the leg, inside heat-shrink tube.
-LED_LEGS = ("red", "-", "green", "blue")
+# The LED's legs, from the end near the player: the long one (+), the short one (ground).
+# The long one gets a resistor right at the leg, inside heat-shrink tube.
+LED_LEGS = ("+", "-")
 
 
 def led_leg(c, z):
-    return Vector((B.LED[0], B.LED[1] + (LED_LEGS.index(c) - 1.5) * B.LED_PITCH, z))
+    return Vector((B.LED[0], B.LED[1] + (LED_LEGS.index(c) - 0.5) * B.LED_PITCH, z))
 
 
 RES_Z = UNDER - 2.2
-RESISTORS = {c: (Vector((-26.5, y, RES_Z)), Vector((-17.5, y, RES_Z))) for c, y in (("red", 125.6), ("green", 129.0), ("blue", 132.4))}
+RESISTORS = {c: (Vector((-26.5, y, RES_Z)), Vector((-17.5, y, RES_Z))) for c, y in (("+", 129.0),)}
 
 V = lambda *p: Vector(p)
 ROCKER_1 = V(B.ROCKER_AT[0], B.L - B.ROCKER_BODY[1] - 0.2, B.ROCKER_AT[1] + 3.4)
@@ -96,10 +96,8 @@ WIRES = [
     ("circle button", "purple", [leg(3, True), V(-27.6, 36, 21.6), V(-28.4, 48, 21.2), V(-29.2, 64, 21.0), V(-29.0, 79, 19.4), V(-24.4, 96, 17.8), V(-16.0, 108, 17.6), V(-11.9, 117, 17.6), V(-10.0, 121.8, 18.4), c3("5")]),
     ("square button", "brown", [leg(4, True), V(12.8, 35.0, 21.4), V(9.2, 43, 20.4), V(8.6, 56, 20.4), V(9.0, 68, 20.4), V(1, 80, 20.0), V(-8.0, 98, 19.4), V(-13.4, 110, 20.2), V(-13.4, 119, 20.2), V(-10.8, 124.6, 19.3), c3("6")]),
     # The status LED
-    ("LED red", RED, [RESISTORS["red"][1], V(-14.0, 125.8, 21.2), V(-10.6, 127.4, 20.2), c3("7")]),
-    ("LED green", "green", [RESISTORS["green"][1], V(-14.4, 130.0, 21.4), V(-11.0, 133.6, 20.2), c3("10")]),
-    ("LED blue", "blue", [RESISTORS["blue"][1], V(-14.8, 132.2, 20.6), V(-11.2, 134.0, 18.4), V(-9.4, 137.0, 18.2), c3("20")]),
-    # One ground wire for every button's other leg and the LED's long leg, from one to the next
+    ("LED", "blue", [RESISTORS["+"][1], V(-14.4, 130.0, 21.4), V(-11.0, 133.6, 20.2), c3("10")]),
+    # One ground wire for every button's other leg and the LED's short leg, from one to the next
     ("ground to diamond", BLACK, [hole(6, 5), V(27.5, 90.0, 18.6), V(27.5, 81, 18.2), V(27.4, 72, 20.0), V(27.0, 62, 21.4), leg(2, False)]),
     ("ground diamond to square", BLACK, [leg(2, False), V(21.6, 48, 21.2), V(21.6, 32, 21.2), leg(4, False)]),
     ("ground square to circle", BLACK, [leg(4, False), V(13.0, 16.6, 21.4), V(-9.0, 16.6, 21.4), leg(3, False)]),
@@ -215,7 +213,7 @@ def components():
         for s in (True, False):
             put("joints", blob(leg(i, s)), tin)
 
-    # The status LED, standing on the deck, with a resistor on three of its legs
+    # The status LED, standing on the deck, with a resistor on its long leg
     x, y = B.LED
     z = B.DECK_TOP
     glass = mat("led", (0.9, 0.92, 0.9), 0.25, 0, 0.25)
@@ -227,11 +225,11 @@ def components():
     for c in LED_LEGS:
         put("led", rod(led_leg(c, z + 0.2), led_leg(c, UNDER - 1.4), 0.28), metal)
     for c, (a, b) in RESISTORS.items():
-        bend = {"red": [V(-29.6, 131.0, 21.4), V(-29.0, 126.6, 21.6)], "green": [V(-29.2, 134.6, 21.0), V(-28.4, 130.2, 21.6)], "blue": [V(-27.6, 137.6, 21.6), V(-27.6, 133.6, 21.6)]}[c]
+        bend = [V(-29.2, 133.6, 21.0), V(-28.4, 130.0, 21.6)]
         put("resistors", tube(smooth([led_leg(c, UNDER - 1.0), *bend, a]), 0.45), mat("sleeve " + c, (0.03, 0.03, 0.035), 0.6))
         put("resistors", rod(a + V(0.6, 0, 0), b - V(1.2, 0, 0), 1.35), mat("resistor", (0.72, 0.5, 0.27)))
         put("resistors", rod(a, b, 0.4), metal)
-        bands = ((0.95, 0.25, 0.0), (0.95, 0.25, 0.0), (0.2, 0.07, 0.02)) if c == "red" else ((0.2, 0.07, 0.02), (0.01, 0.01, 0.01), (0.2, 0.07, 0.02))
+        bands = ((0.7, 0.02, 0.02), (0.7, 0.02, 0.02), (0.2, 0.07, 0.02))  # 220 Ω
         for k, rgb in enumerate(bands):
             q = a + V(2.0 + 1.3 * k, 0, 0)
             put("resistors", rod(q, q + V(0.6, 0, 0), 1.41), mat("band " + str(rgb), rgb))
@@ -249,7 +247,7 @@ def components():
         put("esp32", B.box(x + s * 2.6 - 1.5, x + s * 2.6 + 1.5, y - 4.3, y - 2.0, z - 2.4, z - 1), metal)
         put("esp32", B.cyl(0.75, x + s * 2.6, y - 3.15, z - 2.9, z - 2.4), black)
     put("esp32", B.box(x - 3.6, x + 3.6, y + 8.7, y + 10.5, z - 2.0, z - 1), mat("aerial", (0.8, 0.05, 0.03)))
-    used = ("5V", "G", "3.3", "4", "3", "1", "0", "5", "6", "7", "10", "20")
+    used = ("5V", "G", "3.3", "4", "3", "1", "0", "5", "6", "10")
     for p in C3_RIGHT + C3_LEFT:
         q = c3(p)
         put("esp32", B.cyl(0.95, q.x, q.y, z - 1.06, z + 0.02), gold)

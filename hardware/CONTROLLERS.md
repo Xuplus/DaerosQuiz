@@ -31,7 +31,7 @@ This document is the contract for three pieces that can be built in parallel:
 | Buttons | 1 big (top) + 4 small. Small buttons 1–4 = the 4 answer tiles on screen |
 | Latency | button press → line on the USB port **≤ 15 ms** typical, ≤ 40 ms worst case |
 | Fairness | every seat goes through the same radio → USB → browser → server path; nothing is timestamped on the controller |
-| Feedback | one RGB status LED (the web app decides its colour during a game) |
+| Feedback | one status LED, of one colour (the web app decides how it blinks during a game) |
 | Range | ≥ 10 m indoors, through people |
 | Battery | 3 AAs, ≥ 10 h of play |
 | Robustness | power-cycling any part (controller, master, browser tab) recovers on its own within 5 s with no re-pairing |
@@ -50,13 +50,12 @@ The parts to buy, the wiring and how to build it, with pictures:
 |---|---|---|
 | U1 | **ESP32-C3 SuperMini** | any board exposing GPIO 0–7, 10, 20 works electrically; the case fits this one |
 | SW1–SW5 | **6×6×5 mm tactile switches**, 4 pins | under 3D-printed buttons: one big, four small marked **▲ ◆ ● ■** |
-| LED | **5 mm RGB LED, common cathode** | the status light |
+| LED | **5 mm LED**, any colour | the status light |
 | BAT | **3 × AA**, alkaline or rechargeable, in an open holder | 4.5 V (3.6 V rechargeable) |
 | SW6 | KCD11 mini rocker switch | the power switch |
 | D1 | **1N5817** Schottky diode | stops USB 5 V reaching the batteries when the C3 board is plugged in to flash |
 | R1, R2 | 220 kΩ | battery voltage divider |
-| R3 | 330 Ω | LED, red |
-| R4, R5 | 100 Ω | LED, green and blue |
+| R3 | 220 Ω | LED (anything from 100 to 330 Ω works) |
 | R9 | 10 kΩ | external pull-up on the big button (it's the wake-up pin) |
 | C1 | 100 nF | on the ADC pin |
 
@@ -70,16 +69,12 @@ The parts to buy, the wiring and how to build it, with pictures:
 | **5** | Button 3 — ● | |
 | **6** | Button 4 — ■ | |
 | **0** | Battery voltage (ADC1_CH0, via divider R1/R2) | ADC1 works while the radio is on (ADC2 doesn't) |
-| **7** | Status LED, red (via R3) | PWM |
-| **10** | Status LED, green (via R4) | PWM |
-| **20** | Status LED, blue (via R5) | PWM; free on these boards: the C3's USB serial is native, so UART0 isn't needed |
+| **10** | Status LED (via R3) | PWM |
 | 2, 8, 9 | **don't use** | strapping pins (boot mode). On the SuperMini, GPIO 8 is the blue on-board LED and GPIO 9 is the BOOT button |
-| 21 | spare | |
+| 7, 20, 21 | spare | |
 | 18, 19 | USB D−/D+ | |
 
-> Check your exact board's pinout before wiring. Some C3 mini boards have an
-> on-board RGB LED on GPIO 7 or 8. If yours uses GPIO 7, move the LED's red to
-> GPIO 21 (and change `PIN_LED`).
+> Check your exact board's pinout before wiring.
 
 ### 2.3 Power
 
@@ -103,9 +98,8 @@ The parts to buy, the wiring and how to build it, with pictures:
 
 ### 2.4 Status LED
 
-- **Wiring:** GPIO 7, 10 and 20 each go through their resistor to the red, green
-  and blue legs. The longest leg goes to GND.
-- **Current:** 2–5 mA per colour, straight from the pins. It draws nothing when
+- **Wiring:** GPIO 10 goes through R3 to the long leg. The short leg goes to GND.
+- **Current:** about 2–6 mA, depending on its colour, straight from the pin. It draws nothing when
   dark, so it needs no power switch.
 
 ### 2.5 Buttons and enclosure
@@ -140,18 +134,17 @@ The parts to buy, the wiring and how to build it, with pictures:
 
 ### 3.1 Start-up
 
-1. **LED test:** red, green, blue, 150 ms each (a wrong or missing wire is
-   obvious).
+1. **LED test:** lit for half a second.
 2. **Radio:** `WiFi.mode(WIFI_STA)`, no connection, `WiFi.setTxPower(WIFI_POWER_8_5dBm)`
    (see the note below), `esp_wifi_set_ps(WIFI_PS_NONE)`.
-3. **Stored pairing:** load `master_mac`, `channel`, `seat` and `seat_rgb` from
+3. **Stored pairing:** load `master_mac`, `channel` and `seat` from
    NVS. If there is no master yet, go to pairing mode (§5).
 4. **Connect:** go to the stored channel, add the master as a peer, and send
    `HELLO` (with the "woke from sleep" flag if this start was a wake-up). Wait
    up to 60 ms for `WELCOME`, and try 3 times.
 5. **Search:** if there's no answer, scan channels 1–13. On each, send `HELLO`
    and wait 60 ms. Save the channel that answers, then keep scanning every 2 s
-   until one does. Meanwhile, the LED gives a short white blink every
+   until one does. Meanwhile, the LED gives a short blink every
    2 s ("searching").
 
 > **C3 SuperMini radio quirk:** many SuperMini batches have a poorly matched
@@ -187,7 +180,8 @@ The parts to buy, the wiring and how to build it, with pictures:
 ### 3.4 The status LED
 
 - **`LIGHTS`** sets the colour and effect of 5 groups: big, 1, 2, 3, 4. The LED
-  shows the **big** group. The small buttons have no lights, so the controller
+  shows the **big** group, in its own colour: any colour is "lit", and black (off)
+  is **dim**, so a dark LED always means off, asleep or searching. The small buttons have no lights, so the controller
   ignores the other four (the protocol keeps them: the on-screen pads use the
   same model).
   - Effects: `solid`, `blink` (250 ms on/off), `pulse` (1 s breathe), and
@@ -200,12 +194,12 @@ The parts to buy, the wiring and how to build it, with pictures:
 
 | State | Look |
 |---|---|
-| Starting | red, green, blue (0.45 s) |
-| Searching for the master | a 100 ms white blink every 2 s |
-| Pairing mode | fast white blink |
-| Just paired | seat colour `flash` |
-| Connected, nothing set yet | seat colour, solid |
-| Low battery (< 3.5 V) | a short red double-blink every 30 s, on top of the current look |
+| Starting | lit (0.5 s) |
+| Searching for the master | a 100 ms blink every 2 s |
+| Pairing mode | fast blink (100 ms on, 100 ms off) |
+| Just paired | `flash` |
+| Connected, nothing set yet | solid |
+| Low battery (< 3.5 V) | two short blinks every 30 s, with a dark gap around them |
 | Going to sleep | fades out over 0.5 s |
 
 ### 3.5 Sleep
@@ -214,21 +208,23 @@ The parts to buy, the wiring and how to build it, with pictures:
   - when the master sends `SLEEP`;
   - after **15 min** with no button press and no `LIGHTS` command;
   - after **2 min** without finding a master;
-  - when the battery is below **3.3 V** (1.1 V per AA) for 10 s: after 3 red
+  - when the battery is below **3.3 V** (1.1 V per AA) for 10 s: after 3 slow
     flashes. Below that the chip gets less than the ~3 V it needs and would
     restart at random.
+- **Plugged into a computer's USB**, it doesn't go to sleep by itself (only when
+  asked) and the battery reading is ignored, so a bare board can be tested.
 - **Going to sleep:**
   1. Fade the LED out.
   2. Wait until the big button is released (or it wakes straight away).
   3. Call `esp_deep_sleep_enable_gpio_wakeup(1ULL << 1, ESP_GPIO_WAKEUP_GPIO_LOW)`
      and `esp_deep_sleep_start()`.
 - **Waking up:** the big button wakes it. That press is **not** sent as
-  `PRESS`; it only starts the controller, which shows the seat colour within
-  about a second.
+  `PRESS`; it only starts the controller, whose LED lights up
+  at once.
 
 ### 3.6 Stored settings (NVS, namespace `dq`)
 
-`master_mac` (6 bytes), `channel` (u8), `seat` (u8, 1–6), `seat_rgb` (3 bytes).
+`master_mac` (6 bytes), `channel` (u8), `seat` (u8, 1–6).
 
 ---
 
@@ -259,7 +255,7 @@ allows 250).
 
 | Type | Name | Payload | |
 |---|---|---|---|
-| `0x81` | `WELCOME` | `seat` u8, `seat_rgb` 3 × u8, `channel` u8 | the reply to `HELLO`; also proves the link is alive |
+| `0x81` | `WELCOME` | `seat` u8, `seat_rgb` 3 × u8, `channel` u8 | the reply to `HELLO`; also proves the link is alive. The one-LED controller ignores `seat_rgb` |
 | `0x82` | `LIGHTS` | 5 × { `r` `g` `b` u8, `effect` u8 } (big, 1, 2, 3, 4) | `effect`: 0 solid, 1 blink, 2 pulse, 3 flash, `0xFF` keep (the colour is ignored) |
 | `0x83` | `BUZZ` | `ms` u16 | |
 | `0x84` | `SLEEP` | — | |
@@ -439,7 +435,7 @@ firmware is running.
 Run these with the master's serial monitor (Arduino IDE / `pio device monitor`)
 before involving the web app.
 
-1. **Each controller on the bench:** start-up shows red, green, blue. Every button gives a `P n b` / `R n b` pair, and holding big + 1
+1. **Each controller on the bench:** the LED lights up at start-up. Every button gives a `P n b` / `R n b` pair, and holding big + 1
    for 3 s enters pairing.
 2. **Latency:** send the master `# latency on`: it then prints a `#` line with
    the time from radio receive to the serial write after each press (should be
@@ -457,7 +453,7 @@ before involving the web app.
    - Unplug and replug the master: every controller is back within 5 s, with
      no re-pairing.
    - Switch a controller off and on: same.
-   - Close and reopen the browser tab: the controllers drop to "seat colour"
+   - Close and reopen the browser tab: the LEDs go steady
      after 15 s, then come back.
 6. **Sleep:** the LED is dark (the board's own power light may stay on). Big
    button → connected and lit in < 1.5 s.
@@ -487,10 +483,12 @@ button behaviour above makes sense.
   - True/false and single choice: lit buttons = the options shown (≤ 4).
   - Multiple choice: small buttons toggle, big button submits.
   - Wager: buttons 1–4 = the 0 / 25 / 50 / 100 % stakes.
-- **Lights by phase** (the status LED shows the big button's): white breathing when
-  the big button does something, the seat colour otherwise. After answering it
-  flashes the seat colour; only *that* is shown on the TV ("✓ answered"), never
-  the choice. At the reveal it flashes green, yellow or red.
+- **Lights by phase** (the status LED shows the big button's): breathing when
+  the big button does something, blinking on your turn (Buzz in), steady
+  otherwise. After answering it flashes three times; only *that* is shown on the
+  TV ("✓ answered"), never the choice.
+- **At the reveal** it flashes three times too. The app sends green, yellow or red,
+  but with a one-colour LED only the TV says who was right.
 - **No lights on the small buttons:** a player can't see on the controller which
   ones they have ticked (multiple choice) or pressed so far (order). **Echo**
   shows its sequence only on the small buttons' lights, so it can't be

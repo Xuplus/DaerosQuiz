@@ -130,10 +130,11 @@ static void testEffects() {
   CHECK(effectLevel(FX_FLASH, 5 * FLASH_MS) == 0 && effectLevel(FX_FLASH, 6 * FLASH_MS) == 255);
 
   const GroupState g = {{200, 100, 50}, FX_BLINK, 1000};
-  Rgb c = groupColour(g, 1000);
-  CHECK(c.r == 200 && c.g == 100 && c.b == 50);
-  c = groupColour(g, 1300);
-  CHECK(c.r == 0 && c.g == 0 && c.b == 0);
+  CHECK(groupLevel(g, 1000) == 255);  // any colour is just "lit"
+  CHECK(groupLevel(g, 1300) == 0);
+  // Switched off by the app: dim, never dark (dark = off or asleep).
+  CHECK(groupLevel({{0, 0, 0}, FX_SOLID, 0}, 500) == DIM && dutyOf(DIM) > 0);
+  CHECK(groupLevel({{0, 0, 1}, FX_SOLID, 0}, 500) == 255);
 
   // applyGroup: keep, unknown effects, and no restart for the same look.
   GroupState s = {{1, 2, 3}, FX_SOLID, 0};
@@ -148,6 +149,19 @@ static void testEffects() {
 
   // Searching: one short blink every 2 s.
   CHECK(searchBlink(0) && searchBlink(99) && !searchBlink(100) && !searchBlink(1999) && searchBlink(2000));
+
+  // Low battery: two blinks every 30 s, dark before, between and after.
+  int blinks = 0;
+  for (uint32_t t = 1; t < LOW_EVERY_MS; t++)
+    if (lowBatteryLevel(t) == 255 && lowBatteryLevel(t - 1) == 0) blinks++;
+  CHECK(blinks == 2);
+  CHECK(lowBatteryLevel(0) == 0 && lowBatteryLevel(899) == 0 && lowBatteryLevel(900) == -1);
+  CHECK(lowBatteryLevel(LOW_EVERY_MS + 350) == 255);
+
+  // A right answer after "answer received": another colour, so it flashes again.
+  GroupState f = {{0, 0, 255}, FX_FLASH, 0};
+  applyGroup(f, {0, 255, 0, FX_FLASH}, 5000);
+  CHECK(groupLevel(f, 5000 + FLASH_MS) == 0);
 
   // Duties: off is off, full is full, and nothing that's lit rounds down to off.
   CHECK(dutyOf(0) == 0 && dutyOf(255) == 255 && dutyOf(1) == 1);

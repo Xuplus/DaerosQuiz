@@ -53,13 +53,15 @@ inline uint8_t effectLevel(uint8_t effect, uint32_t t) {
   }
 }
 
-inline Rgb scaled(Rgb c, uint16_t level /* 0–256 */) {
-  return {(uint8_t)(c.r * level >> 8), (uint8_t)(c.g * level >> 8), (uint8_t)(c.b * level >> 8)};
-}
+constexpr uint8_t DIM = 40;
 
-inline Rgb groupColour(const GroupState& g, uint32_t now) {
-  const uint8_t l = effectLevel(g.effect, now - g.since);
-  return scaled(g.rgb, l == 255 ? 256 : l);
+/**
+ * 0–255: a group on a one-colour LED. Any colour is just "lit", and black is dim,
+ * not dark: a dark LED always means the controller is off, asleep or searching.
+ */
+inline uint8_t groupLevel(const GroupState& g, uint32_t now) {
+  if (!g.rgb.r && !g.rgb.g && !g.rgb.b) return DIM;
+  return effectLevel(g.effect, now - g.since);
 }
 
 constexpr uint32_t SEARCH_EVERY_MS = 2000;
@@ -68,7 +70,19 @@ constexpr uint32_t SEARCH_BLINK_MS = 100;
 /** Searching for the master: one short blink every 2 s, unlike anything the app sets. */
 inline bool searchBlink(uint32_t t) { return t % SEARCH_EVERY_MS < SEARCH_BLINK_MS; }
 
-/** A colour's 0–255 → the PWM duty that looks like it (a plain LED looks too bright at low duties). */
+constexpr uint32_t LOW_EVERY_MS = 30000;
+
+/**
+ * Low battery, every 30 s: two short blinks with dark around them, so they stand
+ * out from a lit LED too. 0–255, or -1 while there's nothing to show.
+ */
+inline int lowBatteryLevel(uint32_t t) {
+  t %= LOW_EVERY_MS;
+  if (t >= 900) return -1;
+  return (t >= 300 && t < 400) || (t >= 500 && t < 600) ? 255 : 0;
+}
+
+/** A level 0–255 → the PWM duty that looks like it (a plain LED looks too bright at low duties). */
 inline uint8_t dutyOf(uint8_t c) { return (uint8_t)(((uint32_t)c * c + 254) / 255); }
 
 }  // namespace dq
