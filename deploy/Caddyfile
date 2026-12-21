@@ -1,6 +1,7 @@
-# Route block for Daero's Quiz. The authoritative domain config is
-# ElNuevos/deploy/Caddyfile — this block is already added there; it's kept here
-# for reference. Realtime Node + Socket.IO service on port 3002.
+# Route for Daero's Quiz: realtime Node + Socket.IO service on port 3002.
+#
+# FOR REFERENCE ONLY: don't copy this to the server. The real route is generated
+# from this page's entry in pages.json, in the ElNuevos repo.
 
 handle /daerosquiz* {
     reverse_proxy localhost:3002

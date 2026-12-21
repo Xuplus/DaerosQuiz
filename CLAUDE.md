@@ -11,8 +11,8 @@ players per game. Full design, roadmap and risks: [`PLAN.md`](./PLAN.md).
 
 This game is hosted on the shared domain **elnuevos.es** under the URL path
 **`/daerosquiz`**, as its own Node process on port **3002**, pm2 name
-**`daerosquiz`**. The domain-level Caddyfile and the dashboard card live in the
-ElNuevos repo.
+**`daerosquiz`**. The route, the auto-deploy and the dashboard card come from
+its entry in `pages.json`, in the ElNuevos repo.
 
 ## Layout
 
@@ -43,7 +43,7 @@ ElNuevos repo.
 - `hardware/` — `CONTROLLERS.md`: spec for the physical button controllers (ESP32-C3 controllers → ESP-NOW → ESP32 master → USB Web Serial → presenter page), incl. the radio and serial protocols the web app must follow.
   - `firmware/` — Arduino-ESP32 3.x sketches: `controller/` (C3: buttons, one single-colour status LED showing the big button's light, sleep, pairing), `master/` (DevKit: ESP-NOW ↔ serial lines), `common/dq_radio.h` (packets, an Arduino library). Pure parts (`buttons.h`, `effects.h`, `commands.h`) are tested natively by `test/run.sh` (g++); `build.sh` compiles/flashes with arduino-cli. Keep the serial side in step with `shared/controllerSerial.ts` (and `LOW_BATTERY_MV`, 3 AAs, in both).
   - `enclosure/` — the 3D-printed case: `build.py` (Blender: parts, checks, STLs), `package.py` (Bambu projects), `assembly.py` + `labels.py` (wiring pictures), `README.md` = build guide.
-- `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route snippet).
+- `deploy/` — `setup.sh` (first-time, run as the deploy user), `redeploy.sh` (webhook; waits while games are live), `Caddyfile` (route, for reference).
 
 ## Commands
 

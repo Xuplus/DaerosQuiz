@@ -18,16 +18,14 @@ database.
 | Property      | Value          | Notes                                                       |
 | ------------- | -------------- | ----------------------------------------------------------- |
 | URL path      | `/daerosquiz`  | No apostrophe in URLs; display name is "Daero's Quiz"       |
-| Port          | `3002`         | Next free port in the PLATFORM.md registry                  |
+| Port          | `3002`         | Must be free in ElNuevos' `pages.json`                       |
 | pm2 name      | `daerosquiz`   |                                                             |
 | Data dir      | `~/.local/share/daerosquiz/` | SQLite DB, backups, media. **Outside the repo** — the webhook runs `git reset --hard` |
 
 Integration touch-points (done in phase 7, card can go in as `soon` earlier):
 
-- `ElNuevos/deploy/Caddyfile` → `handle /daerosquiz* { reverse_proxy localhost:3002 }`
-- `ElNuevos/src/games.ts` → new entry (`🧠`, players `1–50+`, EN/ES name + tagline)
-- `ElNuevos/deploy/webhook/deploy.config.json` → `"<owner>/DaerosQuiz"` running `deploy/redeploy.sh`
-- `Impostor/PLATFORM.md` §6 registry → add the row
+- One entry in `pages.json`, in the ElNuevos repo: the route, the auto-deploy
+  (`deploy/redeploy.sh`) and the dashboard card all come from it.
 
 ---
 

@@ -66,17 +66,15 @@ npm run dev:client   # http://localhost:5175
 
 ## Deploy
 
-First time, on the VPS as the deploy user:
+Pushes to `main` deploy it. On a new server, the first time, as the deploy user:
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/DaerosQuiz.git ~/DaerosQuiz
 cd ~/DaerosQuiz && bash deploy/setup.sh
 ```
 
-Then add the route from [`deploy/Caddyfile`](./deploy/Caddyfile) to the
-domain Caddyfile (ElNuevos repo) and register the repo in the ElNuevos webhook
-`deploy.config.json`. After that, pushes to `main` redeploy automatically via
-`deploy/redeploy.sh`, which waits (up to 10 min) while live games are running.
+The Caddy route, the auto-deploy and the dashboard card come from its entry in
+`pages.json`, in the ElNuevos repo. Each push runs `deploy/redeploy.sh`, which waits (up to 10 min) while live games are running.
 If a restart happens mid-game anyway, the game is restored from its checkpoint,
 paused; players' pages reconnect by themselves and the host presses Resume.
 

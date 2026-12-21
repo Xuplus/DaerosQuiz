@@ -12,8 +12,8 @@
 #   cd ~/DaerosQuiz
 #   bash deploy/setup.sh
 #
-# Afterwards, add the Caddy route (ElNuevos/deploy/Caddyfile) and register the
-# repo in ElNuevos/deploy/webhook/deploy.config.json. Re-running is safe.
+# The Caddy route and the auto-deploy come from pages.json in the ElNuevos repo.
+# Re-running is safe.
 
 set -euo pipefail
 
@@ -78,7 +78,7 @@ echo ""
 echo "============================================================"
 echo "  Done. Daero's Quiz is running."
 echo "  Local check:  curl http://127.0.0.1:$PORT${BASE_PATH}/health"
-echo "  Via domain:   https://elnuevos.es${BASE_PATH:-/}  (once the Caddy route is added)"
+echo "  Via domain:   https://elnuevos.es${BASE_PATH:-/}  (route: pages.json in ElNuevos)"
 echo ""
 echo "  Logs:     pm2 logs $APP_NAME"
 echo "  Restart:  pm2 restart $APP_NAME"
