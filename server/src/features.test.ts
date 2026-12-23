@@ -87,8 +87,8 @@ after(() => {
 
 test('feature rules (pure)', () => {
   assert.ok(FEATURES.some((f) => f.id === 'type.single') && FEATURES.some((f) => f.id === 'reveal') && FEATURES.some((f) => f.id === 'wager'));
-  assert.deepEqual(adminOnlyFeatures({}), ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz'], 'shipped features are for everyone, except previews');
-  assert.deepEqual(adminOnlyFeatures({ 'type.pin': 'admins', wager: 'admins', 'type.gone': 'admins' }), ['type.pin', 'type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'wager'], 'unknown ids are ignored');
+  assert.deepEqual(adminOnlyFeatures({}), ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart'], 'shipped features are for everyone, except previews');
+  assert.deepEqual(adminOnlyFeatures({ 'type.pin': 'admins', wager: 'admins', 'type.gone': 'admins' }), ['type.pin', 'type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart', 'wager'], 'unknown ids are ignored');
 
   const q = single('q1', { wager: true }) as Question;
   assert.deepEqual(featuresOf(q), ['type.single', 'wager']);
@@ -143,7 +143,7 @@ test('admins-only features', async () => {
   const aliceQuiz = await makeQuiz(alice, 'Numbers', [number('n1')]);
   await setAccess({ 'type.number': 'admins' });
 
-  assert.deepEqual((await alice.call('GET', '/quizzes/features')).body.adminOnly, ['type.number', 'type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz']);
+  assert.deepEqual((await alice.call('GET', '/quizzes/features')).body.adminOnly, ['type.number', 'type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart']);
   const audit = (await admin.call('GET', '/admin/audit?group=settings')).body.entries as { action: string; detail: Record<string, unknown> }[];
   assert.deepEqual(audit[0].detail, { 'feature.type.number': { from: 'everyone', to: 'admins' } });
 
@@ -181,7 +181,7 @@ test('admins-only features', async () => {
 
   // Released: everyone can use it, and the preview quiz can go public.
   await setAccess({ 'type.number': 'everyone', wager: 'everyone' });
-  assert.deepEqual((await alice.call('GET', '/quizzes/features')).body.adminOnly, ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz'], 'only the previews are left');
+  assert.deepEqual((await alice.call('GET', '/quizzes/features')).body.adminOnly, ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart'], 'only the previews are left');
   assert.equal((await save(alice, aliceQuiz, [number('n1'), number('n2')])).status, 200);
   assert.equal((await admin.call('PUT', `/quizzes/${adminQuiz}/visibility`, { visibility: 'public' })).status, 200);
   const hostRun = await hostOpen(alice, aliceQuiz);

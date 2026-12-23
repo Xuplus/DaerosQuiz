@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { STREAK_FLAME, type LeaderboardEntry } from '../../../shared/protocol';
+import { STREAK_FLAME, type GameInfo, type LeaderboardEntry } from '../../../shared/protocol';
 import { hidesClock, type PublicQuestion } from '../../../shared/questionTypes';
 import type { PublicGameState } from '../../../shared/protocol';
 import { questionClock } from './clock';
@@ -131,6 +131,7 @@ export function QuestionHeader({
   q,
   index,
   count,
+  game,
   image = true,
   clock,
   clear,
@@ -138,6 +139,8 @@ export function QuestionHeader({
   q: PublicQuestion;
   index: number;
   count: number;
+  /** In a quiz split into games: which one, and the question's place in it. */
+  game?: GameInfo | null;
   image?: boolean;
   clock?: RevealClock;
   clear?: boolean;
@@ -146,12 +149,28 @@ export function QuestionHeader({
   return (
     <div className="live-question">
       <div className="hint">
-        {t('question_x_of_y', { x: index + 1, y: count })}
+        {game?.title && <b>{game.title} · </b>}
+        {t('question_x_of_y', game ? { x: game.question + 1, y: game.questions } : { x: index + 1, y: count })}
         {q.points === 0 ? ` · ${t('no_points')}` : q.points === 2000 ? ` · ${t('double_points')}` : ''}
       </div>
       {q.prompt && <h2 className="live-prompt">{q.prompt}</h2>}
       {image && q.image && (q.reveal && clock ? <LiveReveal image={q.image} reveal={q.reveal} clock={clock} clear={clear} /> : <QuestionImage q={q} />)}
     </div>
+  );
+}
+
+/** A game played letter by letter (Password): every letter, and how it went. */
+export function Letters({ game }: { game: GameInfo | null }) {
+  const t = useT();
+  if (!game?.letters) return null;
+  return (
+    <ol className="letters" aria-label={game.title || t('letters')}>
+      {game.letters.map((l, i) => (
+        <li key={i} className={`letter-${l.state}`} aria-current={l.state === 'now' || undefined}>
+          {l.letter || '·'}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -229,6 +248,11 @@ export function Leaderboard({ entries, highlight, animate }: { entries: Leaderbo
           {animate && <Movement e={e} />}
           {animate && e.gained !== 0 && <span className={`lb-gain ${e.gained < 0 ? 'loss' : ''}`}>{e.gained > 0 ? `+${e.gained}` : `−${-e.gained}`}</span>}
           <span className="lb-score">{animate ? <CountUp from={e.score - e.gained} to={e.score} /> : e.score}</span>
+          {e.nextPct !== null && (
+            <span className={`lb-next ${e.nextPct > 100 ? 'up' : e.nextPct < 100 ? 'down' : ''}`} title={t('game_next_worth')}>
+              ×{e.nextPct / 100}
+            </span>
+          )}
         </li>
       ))}
     </ol>

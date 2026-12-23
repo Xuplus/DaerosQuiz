@@ -13,14 +13,25 @@ import {
   QUESTION_TYPE_IDS,
   TIME_LIMITS,
   WAGER_HINT_MAX,
+  isAloud,
   isUntimed,
   ownsImage,
   playIssues,
   roundTo,
   BUZZ_ANSWER_MAX,
+  BUZZ_LETTER_MAX,
   BUZZ_ANSWER_SECS,
   BUZZ_PENALTIES,
   CLOCK_LIMITS,
+  PRICE_DECIMALS,
+  PRICE_SHARES,
+  priceMs,
+  type PriceQuestion,
+  bombOf,
+  dartOf,
+  isSolo,
+  type BombQuestion,
+  type DartQuestion,
   type BuzzQuestion,
   type CashoutQuestion,
   type CatchQuestion,
@@ -52,7 +63,7 @@ import { PinCanvas } from '../live/Pin';
 import { CoverEditor } from './CoverEditor';
 import { RevealEditor } from './RevealEditor';
 import { useT } from '../i18n';
-import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, blankPair, convertQuestion, listOf } from './index';
+import { OPTION_SHAPES, TYPE_ICON, blankItem, blankOption, blankPair, convertQuestion, listOf, priceMax } from './index';
 
 type Change<Q> = (q: Q) => void;
 
@@ -95,9 +106,15 @@ export function QuestionEditor({
     onChange(convertQuestion(q, type, labels, stash.current, pairStash.current));
   };
   // Mini games score what was caught, not how fast.
-  const timed = !isUntimed(q.type);
+  const aloud = isAloud(q);
+  // The bomb's fuse is the clock, and its points are only ever lost.
+  const bomb = bombOf(q) !== null;
+  // One player answers: no time limit or bets of its own (the dart's stakes are its points).
+  const solo = isSolo(q);
+  const dart = dartOf(q) !== null;
+  const timed = !isUntimed(q.type) && !aloud;
   const score = (responseMs: number) =>
-    scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && timed, speedWeight, fraction: 1, responseMs });
+    scoreAnswer({ points: q.points, timeLimitSec: q.timeLimitSec, speedBonus: q.speedBonus && timed, speedSteps: q.speedSteps, speedWeight, fraction: 1, responseMs });
 
   return (
     <div className="question-editor">
@@ -136,7 +153,7 @@ export function QuestionEditor({
       />
       <ImagePicker value={q.image} onChange={(ref) => set('image', ref)} />
       {/* Picture reveal and cover: one or the other (turning one on turns the other off; each remembers its settings). */}
-      {q.image && !ownsImage(q.type) && usable('reveal', !!q.reveal) && (
+      {q.image && !ownsImage(q.type) && !solo && usable('reveal', !!q.reveal) && (
         <RevealEditor
           image={q.image}
           reveal={q.reveal}
@@ -159,7 +176,7 @@ export function QuestionEditor({
       <TypeEditor q={q} onChange={onChange} />
 
       <div className="field-row">
-        <label>
+        {!aloud && !solo && <label>
           {t('time_limit')}
           <select value={q.timeLimitSec} onChange={(e) => set('timeLimitSec', Number(e.target.value))}>
             {/* Imported (or older) questions may carry a non-preset value; keep it selectable. */}
@@ -169,9 +186,9 @@ export function QuestionEditor({
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          {t('points')}
+        </label>}
+        {!dart && <label>
+          {t(bomb ? 'bomb_points' : 'points')}
           <select value={q.points} onChange={(e) => set('points', Number(e.target.value))}>
             {/* Imported quizzes may carry a non-preset value; keep it selectable. */}
             {[...new Set<number>([...POINT_PRESETS, q.points])].sort((a, b) => a - b).map((p) => (
@@ -180,7 +197,7 @@ export function QuestionEditor({
               </option>
             ))}
           </select>
-        </label>
+        </label>}
       </div>
       {q.points > 0 && (
         <>
@@ -190,17 +207,23 @@ export function QuestionEditor({
                 <input type="checkbox" checked={q.speedBonus} onChange={(e) => set('speedBonus', e.target.checked)} />
                 {t('speed_bonus')}
               </label>
+              {q.speedBonus && (
+                <label className="check">
+                  <input type="checkbox" checked={!!q.speedSteps} onChange={(e) => set('speedSteps', e.target.checked)} />
+                  {t('speed_steps')}
+                </label>
+              )}
               <p className="hint">{t('score_hint', { fast: score(0), slow: score(q.timeLimitSec * 1000) })}</p>
             </>
           )}
-          {usable('wager', !!q.wager) && (
+          {!solo && usable('wager', !!q.wager) && (
             <label className="check">
               <input type="checkbox" checked={!!q.wager} onChange={(e) => set('wager', e.target.checked)} />
               🎲 {t('wager_question')}
               {gate.state('wager') !== 'on' && ' 🧪'}
             </label>
           )}
-          {offNote('wager', t('feature_wager'), !!q.wager)}
+          {!solo && offNote('wager', t('feature_wager'), !!q.wager)}
           {q.wager && (
             <label>
               {t('wager_hint_label')}
@@ -241,6 +264,9 @@ const TYPE_EDITORS: { [T in QuestionType]: (p: { q: Extract<Question, { type: T 
   odd: (p) => <OptionsEditor {...p} />,
   echo: EchoEditor,
   buzz: BuzzEditor,
+  price: PriceEditor,
+  bomb: (p) => <OptionsEditor {...p} />,
+  dart: (p) => <OptionsEditor {...p} />,
 };
 
 function TypeEditor({ q, onChange }: { q: Question; onChange: Change<Question> }) {
@@ -270,9 +296,9 @@ function TrueFalseEditor({ q, onChange }: { q: TrueFalseQuestion; onChange: Chan
   );
 }
 
-function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion | OddQuestion | BuzzQuestion; onChange: Change<Question> }) {
+function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion | OddQuestion | BuzzQuestion | BombQuestion | DartQuestion; onChange: Change<Question> }) {
   const t = useT();
-  const isSingle = q.type === 'single' || q.type === 'buzz';
+  const isSingle = q.type === 'single' || q.type === 'buzz' || q.type === 'bomb' || q.type === 'dart';
   // Odd one out has no right answer: no ✓ to tick.
   const marks = q.type !== 'odd';
   const hint = q.type === 'odd' ? 'odd_editor_hint' : q.type === 'buzz' ? 'buzz_options_hint' : isSingle ? 'single_hint' : 'multi_hint';
@@ -332,6 +358,8 @@ function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion | Od
           {t('add_option')}
         </button>
       )}
+      {q.type === 'dart' && <p className="hint">🎯 {t('dart_editor_hint')}</p>}
+      {q.type === 'bomb' && <p className="hint">💣 {t('bomb_editor_hint')}</p>}
       {q.type === 'multi' && (
         <label>
           {t('multi_scoring')}
@@ -765,6 +793,50 @@ function CashoutEditor(_p: { q: CashoutQuestion; onChange: Change<Question> }) {
   );
 }
 
+function PriceEditor({ q, onChange }: { q: PriceQuestion; onChange: Change<Question> }) {
+  const t = useT();
+  const set = (patch: Partial<PriceQuestion>) => onChange({ ...q, ...patch });
+  const step = 10 ** -q.decimals;
+  return (
+    <fieldset className="answers">
+      <legend>
+        🏷 {t('type_price')} <span className="hint">{t('price_editor_hint')}</span>
+      </legend>
+      <div className="field-row">
+        <label>
+          {t('number_answer')}
+          {/* The maximum follows when the answer outgrows it. */}
+          <NumField value={q.answer} min={0} step={step} placeholder="12400" onChange={(answer) => set({ answer, ...(answer !== null && answer >= q.max ? { max: priceMax(answer) } : {}) })} />
+        </label>
+        <label>
+          {t('number_unit')}
+          <input maxLength={UNIT_MAX} placeholder={t('price_unit_ph')} value={q.unit} onChange={(e) => set({ unit: e.target.value })} />
+        </label>
+      </div>
+      <div className="field-row">
+        <label>
+          {t('price_max')}
+          <NumField value={q.max} min={0} step={step} onChange={(n) => set({ max: n ?? 0 })} />
+        </label>
+        <label>
+          {t('number_decimals')}
+          <select value={q.decimals} onChange={(e) => set({ decimals: Number(e.target.value) })}>
+            {Array.from({ length: PRICE_DECIMALS + 1 }, (_, d) => (
+              <option key={d} value={d}>
+                {d === 0 ? t('number_whole') : (0).toFixed(d).replace(/0$/, '1')}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {q.answer !== null && q.max > q.answer && (
+        <p className="hint">⏱ {t('price_reaches', { s: (priceMs(q, q.timeLimitSec * 1000, q.answer) / 1000).toFixed(1), total: q.timeLimitSec })}</p>
+      )}
+      <p className="hint">{t('price_scoring_hint', { list: PRICE_SHARES.map((s) => Math.round(q.points * s)).join(' · ') })}</p>
+    </fieldset>
+  );
+}
+
 function EchoEditor({ q, onChange }: { q: EchoQuestion; onChange: Change<Question> }) {
   const t = useT();
   const set = (patch: Partial<EchoQuestion>) => onChange({ ...q, ...patch });
@@ -813,6 +885,19 @@ function BuzzEditor({ q, onChange }: { q: BuzzQuestion; onChange: Change<Questio
             {t('buzz_answer_label')}
             <input maxLength={BUZZ_ANSWER_MAX} placeholder={t('buzz_answer_ph')} value={q.answer} onChange={(e) => set({ answer: e.target.value })} />
           </label>
+        )}
+        {q.judged && (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={!!q.aloud} onChange={(e) => set({ aloud: e.target.checked })} />
+              📖 {t('buzz_aloud_label')}
+            </label>
+            {q.aloud && <p className="hint">{t('buzz_aloud_hint')}</p>}
+            <label>
+              {t('buzz_letter_label')}
+              <input className="letter-input" maxLength={BUZZ_LETTER_MAX} placeholder="A" value={q.letter ?? ''} onChange={(e) => set({ letter: e.target.value.toUpperCase() })} />
+            </label>
+          </>
         )}
         <div className="field-row">
           {!q.judged && (

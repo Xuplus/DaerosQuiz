@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { PublicDart } from './dart';
 import type { PublicBuzz } from './buzz';
+import type { PublicPrice } from './price';
 import type { PublicCatch } from './catch';
 import type { PublicClock } from './clock';
 import type { PublicEcho } from './echo';
@@ -17,7 +19,7 @@ export const MEDIA_EXTS = ['jpg', 'png', 'webp', 'gif'] as const;
 export const mediaRef = z.string().regex(/^[a-f0-9]{32}\.(jpg|png|webp|gif)$/);
 
 export const TIME_LIMITS = [5, 10, 20, 30, 45, 60, 90, 120, 180, 240] as const;
-export const POINT_PRESETS = [0, 500, 1000, 2000] as const;
+export const POINT_PRESETS = [0, 50, 100, 500, 1000, 2000] as const;
 export const MAX_OPTIONS = 6;
 export const MIN_OPTIONS = 2;
 /** Wager hint length (shown instead of the prompt while players bet). */
@@ -147,6 +149,10 @@ export const baseFields = {
   /** 0 = unscored warm-up question. */
   points: z.number().int().min(0).max(2000),
   speedBonus: z.boolean(),
+  /** The speed bonus goes down in steps: 10 % less each second, down to half (instead of evenly over the time limit). */
+  speedSteps: z.boolean().optional(),
+  /** The game within the quiz it belongs to (an id in `settings.games`). */
+  game: itemId.optional(),
   /** Optional note shown at reveal. */
   explanation: z.string().max(300),
   /** Wager question: players bet part of their score before it opens. Optional (older questions lack it). */
@@ -213,6 +219,10 @@ export interface PublicQuestion {
   echo?: PublicEcho;
   /** Buzz in: how a turn is answered (options are absent when the host judges). */
   buzz?: PublicBuzz;
+  /** Poisonous dart, in a live game: the step being played (absent: the options are). */
+  dart?: PublicDart;
+  /** The price is right: how far the counter climbs. */
+  price?: PublicPrice;
   /**
    * Picture reveal: how the image clears up. Every screen (phones included)
    * gets the picture and draws the effect over it (LiveReveal).
@@ -253,6 +263,7 @@ export interface PlayIssue {
     | 'bad_shown'
     | 'bad_clock_time'
     | 'bad_echo_time'
+    | 'bad_price_max'
     | 'need_answer_text'
     | 'cover_empty'
     | 'cover_unsaved';

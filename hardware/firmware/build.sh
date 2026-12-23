@@ -3,6 +3,7 @@
 #   ./build.sh                          build both
 #   ./build.sh controller /dev/ttyACM0  build + flash a controller
 #   ./build.sh master /dev/ttyUSB0      build + flash the master
+# An ESP32-C3 as the receiver: MASTER_FQBN=esp32:esp32:esp32c3:CDCOnBoot=cdc
 # ARDUINO_CLI / ARDUINO_CONFIG pick another arduino-cli or config file.
 set -e
 cd "$(dirname "$0")"
@@ -13,7 +14,7 @@ build="${TMPDIR:-/tmp}/dq-firmware-build"
 fqbn() {
   case "$1" in
     controller) echo "esp32:esp32:esp32c3:CDCOnBoot=cdc" ;;
-    master) echo "esp32:esp32:esp32" ;;
+    master) echo "${MASTER_FQBN:-esp32:esp32:esp32}" ;;
     *) echo "unknown sketch: $1 (controller or master)" >&2; exit 2 ;;
   esac
 }

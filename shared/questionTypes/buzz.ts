@@ -11,11 +11,16 @@ import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, pub
 // A right answer ends the question; a wrong one (or running out of time) costs
 // `penalty` % of the points and the others can buzz again. The engine runs the
 // turns (`buzzer`): the main clock stops while someone has one.
+// - `aloud` (judged only; the "Password" game): the host reads the question out
+//   from their own screen, so no other screen shows it before the reveal, and
+//   there's no time limit. `letter` is what the screens show instead.
 // Answer = { ms (when they buzzed), pick?, right } — written by the engine, never by a phone.
 
 export const BUZZ_ANSWER_SECS = [3, 5, 10, 15] as const;
 export const BUZZ_PENALTIES = [0, 25, 50, 100] as const;
 export const BUZZ_ANSWER_MAX = 120;
+/** Longest text for the letter shown on screen. */
+export const BUZZ_LETTER_MAX = 3;
 
 export const buzzSchema = z.object({
   ...baseFields,
@@ -30,6 +35,10 @@ export const buzzSchema = z.object({
   answerSec: z.number().int().min(2).max(30),
   /** % of the question's points lost on a wrong answer. */
   penalty: z.number().int().min(0).max(100),
+  /** Judged: only the host's screen shows the question, to read it out; no time limit. */
+  aloud: z.boolean().optional(),
+  /** Judged: a letter shown big (the answer starts with it, or contains it). */
+  letter: z.string().max(BUZZ_LETTER_MAX).optional(),
 });
 export type BuzzQuestion = z.infer<typeof buzzSchema>;
 
@@ -47,6 +56,10 @@ export const buzzPick = (pick: string): BuzzAnswer => ({ ms: 0, pick, right: fal
 export interface PublicBuzz {
   judged: boolean;
   answerSec: number;
+  /** The host reads it out: the prompt is empty until the reveal. */
+  aloud: boolean;
+  /** The letter to show, or empty. */
+  letter: string;
 }
 
 export interface BuzzSolution {
@@ -114,12 +127,13 @@ export const buzzType = {
   stamp: (q: BuzzQuestion, a: BuzzAnswer, ms: number): BuzzAnswer | null => (q.judged || !a.pick ? null : { ms, pick: a.pick, right: isCorrect(q, a.pick) }),
   accept: (q: BuzzQuestion, a: BuzzAnswer): BuzzAnswer | null => (a.pick === undefined || q.options.some((o) => o.id === a.pick) ? a : null),
   grade: gradeBuzz,
+  aloud: (q: BuzzQuestion): boolean => q.judged && q.aloud === true,
   /** Share of the points lost on a wrong answer. */
   penalty: (q: BuzzQuestion): number => q.penalty / 100,
   toPublic: (q: BuzzQuestion): PublicQuestion => ({
     ...publicBase(q),
     ...(q.judged ? {} : { options: publicOptions(q.options) }),
-    buzz: { judged: q.judged, answerSec: q.answerSec },
+    buzz: { judged: q.judged, answerSec: q.answerSec, aloud: q.judged && q.aloud === true, letter: q.judged ? (q.letter?.trim() ?? '') : '' },
   }),
   solution: (q: BuzzQuestion): BuzzSolution => ({ kind: 'buzz', judged: q.judged, answer: q.answer, correct: q.options.filter((o) => o.correct).map((o) => o.id) }),
   summarize(q: BuzzQuestion, entries: AnswerEntry<BuzzAnswer>[]): BuzzSummary {

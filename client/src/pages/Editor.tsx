@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { QuizFull, QuizVisibility } from '../../../shared/api';
+import { sectionAt, sectionsOf, type GameSection } from '../../../shared/games';
 import { featuresOf, typeFeature } from '../../../shared/features';
-import { MAX_QUESTIONS, EXPORT_FORMAT, type QuizDoc, type QuizExport, type QuizSettings } from '../../../shared/schemas/quiz';
+import { EXPORT_FORMAT, GAME_TITLE_MAX, MAX_GAMES, MAX_QUESTIONS, START_POINTS_MAX, type QuizDoc, type QuizExport, type QuizSettings } from '../../../shared/schemas/quiz';
 import { playIssues, type Question } from '../../../shared/questionTypes';
 import { api } from '../api';
 import { refreshFeatures, useFeatureGate } from '../features';
+import { GAME_KINDS, GAME_TYPE, addGame, canAddGame, editGame, joinGame, moveGame, moveQuestion, questionLike, setQuestions as withQuestions, splitGame, type GameKind } from '../games';
 import { FormError, fromApi, type FormErr } from '../forms';
 import { useT } from '../i18n';
 import { useStartGame } from '../live/useStartGame';
 import { mediaUrl } from '../media';
-import { TYPE_ICON, cloneQuestion, newQuestion } from '../questionTypes';
+import { TYPE_ICON, cloneQuestion } from '../questionTypes';
 import { QuestionEditor } from '../questionTypes/editors';
 import { useAutosave, type SaveState } from '../useAutosave';
 
@@ -41,7 +43,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   const [visibility, setVisibility] = useState<QuizVisibility>(quiz.visibility);
   const gate = useFeatureGate(visibility === 'public');
   const save = useAutosave(quiz.id, quiz.revision);
-  const game = useStartGame();
+  const start = useStartGame();
   const first = useRef(true);
   const dragFrom = useRef<number | null>(null);
 
@@ -59,16 +61,30 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   const current = questions[Math.min(selected, questions.length - 1)];
   const issueCount = questions.filter((q) => playIssues(q).length > 0).length;
 
-  const setQuestions = (qs: Question[]) => setDoc((d) => ({ ...d, questions: qs }));
+  const setQuestions = (qs: Question[]) => setDoc((d) => withQuestions(d, qs));
   const setSettings = (patch: Partial<QuizSettings>) => setDoc((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
   const replace = (i: number, q: Question) => setQuestions(questions.map((x, j) => (j === i ? q : x)));
   const move = (from: number, to: number) => {
     if (to < 0 || to >= questions.length || from === to) return;
-    const qs = [...questions];
-    const [q] = qs.splice(from, 1);
-    qs.splice(to, 0, q);
-    setQuestions(qs);
-    setSelected(to);
+    const moved = moveQuestion(doc, from, to);
+    setDoc(moved.doc);
+    setSelected(moved.at);
+  };
+  const sections = sectionsOf(doc);
+  const game = sectionAt(doc, selected);
+  const gameTitles = (kind: GameKind) => {
+    const n = (sections.length || (questions.length ? 1 : 0)) + 1;
+    return { first: t('game_n', { n: 1 }), game: kind === 'blank' ? t('game_n', { n }) : t(`game_kind_${kind}`) };
+  };
+  const createGame = (kind: GameKind) => {
+    setDoc(addGame(doc, kind, gameTitles(kind)));
+    setSelected(questions.length);
+  };
+  const shiftGame = (s: GameSection, by: -1 | 1) => {
+    const other = sections[sections.findIndex((x) => x.from === s.from) + by];
+    if (!other) return;
+    setDoc(moveGame(doc, s, by));
+    setSelected(selected + by * (other.to - other.from + 1));
   };
   // An admin changed which features are held back since this page loaded: catch up.
   useEffect(() => {
@@ -84,8 +100,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   const add = () => {
     // New questions inherit the current one's type (if it may be used here) and timing/points.
     const type = current && gate.state(typeFeature(current.type)) !== 'off' ? current.type : 'single';
-    const q = newQuestion(type);
-    if (current) Object.assign(q, { timeLimitSec: current.timeLimitSec, points: current.points, speedBonus: current.speedBonus });
+    const q = questionLike(current, type, doc.language);
     const at = current ? selected + 1 : 0;
     setQuestions([...questions.slice(0, at), q, ...questions.slice(at)]);
     setSelected(at);
@@ -131,9 +146,9 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
             {quiz.canEdit && <SaveBadge state={save.state} onRetry={() => void save.retry()} onReload={onReload} />}
             <button
               className="primary"
-              disabled={game.busy || questions.length === 0 || issueCount > 0 || save.state === 'saving' || save.state === 'dirty'}
+              disabled={start.busy || questions.length === 0 || issueCount > 0 || save.state === 'saving' || save.state === 'dirty'}
               title={issueCount ? t('quiz_n_issues', { n: issueCount }) : undefined}
-              onClick={() => void game.play(quiz.id)}
+              onClick={() => void start.play(quiz.id)}
             >
               ▶ {t('act_play')}
             </button>
@@ -144,7 +159,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
         {!quiz.canEdit && <div className="banner info">{t('read_only')}</div>}
         <FormError err={err} />
         {save.state === 'error' && (save.error === 'feature_restricted' || save.error === 'preview_public') && <FormError err={{ code: save.error ?? undefined, fields: save.issues ?? undefined }} />}
-        {game.error && <div className="form-error">{game.error}</div>}
+        {start.error && <div className="form-error">{start.error}</div>}
         {/* A disabled fieldset makes the whole editor read-only for non-owners. */}
         <fieldset className="plain" disabled={!quiz.canEdit}>
           <input
@@ -180,9 +195,15 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
           <ol className="rail-list">
             {questions.map((q, i) => {
               const bad = playIssues(q).length > 0;
+              const opens = sections.find((s) => s.from === i);
               return (
+                <Fragment key={q.id}>
+                {opens && (
+                  <li className="rail-game" onClick={() => setSelected(i)}>
+                    🎮 {opens.title || t('game_untitled')}
+                  </li>
+                )}
                 <li
-                  key={q.id}
                   className={`${i === selected ? 'active' : ''} ${bad ? 'bad' : ''}`}
                   draggable={quiz.canEdit}
                   onDragStart={() => (dragFrom.current = i)}
@@ -193,9 +214,11 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                   <span className="rail-num">{i + 1}</span>
                   <span className="rail-icon">{TYPE_ICON[q.type]}</span>
                   {q.image && <img className="rail-thumb" src={mediaUrl(q.image)} alt="" />}
+                  {q.type === 'buzz' && q.letter && <b>{q.letter}</b>}
                   <span className="rail-text">{q.prompt || '…'}</span>
                   {bad && <span className="rail-warn">⚠</span>}
                 </li>
+                </Fragment>
               );
             })}
           </ol>
@@ -205,11 +228,51 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
               {t('add_question')}
             </button>
           )}
+          {quiz.canEdit && sections.length < MAX_GAMES && (
+            <details className="add-game">
+              <summary>🎮 {t('game_add')}</summary>
+              <p className="hint">{t('game_add_hint')}</p>
+              {GAME_KINDS.map((kind) => {
+                const type = GAME_TYPE[kind];
+                const held = !!type && gate.state(typeFeature(type)) === 'off';
+                if (held && !gate.visible(typeFeature(type))) return null;
+                return (
+                  <button key={kind} disabled={held || !canAddGame(doc, kind)} title={held ? t('feature_off_public', { feature: t(`type_${type}`) }) : t(`game_kind_${kind}_hint`)} onClick={() => createGame(kind)}>
+                    {t(`game_kind_${kind}`)}
+                  </button>
+                );
+              })}
+            </details>
+          )}
         </aside>
 
         {current && (
           <section className="card">
             <fieldset className="plain" disabled={!quiz.canEdit}>
+              {game && game.id !== null && (
+                <div className="game-panel">
+                  <label>
+                    🎮 {t('game_title')}
+                    <input maxLength={GAME_TITLE_MAX} placeholder={t('game_untitled')} value={game.title} onChange={(e) => setDoc(editGame(doc, game.id!, { title: e.target.value }))} />
+                  </label>
+                  <label>
+                    {t('game_read')}
+                    <select value={game.readSeconds ?? ''} onChange={(e) => setDoc(editGame(doc, game.id!, { readSeconds: e.target.value === '' ? null : Number(e.target.value) }))}>
+                      <option value="">{t('game_read_default', { n: doc.settings.readSeconds })}</option>
+                      {[...new Set([0, 2, 3, 5, 8, 10, 15, 20, 30, ...(game.readSeconds === null ? [] : [game.readSeconds])])].sort((a, b) => a - b).map((n) => (
+                        <option key={n} value={n}>
+                          {t('seconds', { n })}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="row-actions">
+                    <button onClick={() => shiftGame(game, -1)} disabled={game.from === 0}>↑ {t('game_earlier')}</button>
+                    <button onClick={() => shiftGame(game, 1)} disabled={game.to === questions.length - 1}>↓ {t('game_later')}</button>
+                    <button className="ghost" disabled={game.from === 0 && sections.length > 1} onClick={() => setDoc(joinGame(doc, game))}>{t(sections.length === 1 ? 'game_remove' : 'game_join')}</button>
+                  </div>
+                </div>
+              )}
               <div className="row-actions question-tools">
                 <button onClick={() => move(selected, selected - 1)} disabled={selected === 0} title={t('move_up')} aria-label={t('move_up')}>↑</button>
                 <button onClick={() => move(selected, selected + 1)} disabled={selected === questions.length - 1} title={t('move_down')} aria-label={t('move_down')}>↓</button>
@@ -218,6 +281,9 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                   disabled={questions.length >= MAX_QUESTIONS || featuresOf(current).some((f) => gate.state(f) === 'off')}
                   title={t('duplicate_question')}
                 >⧉ {t('act_duplicate')}</button>
+                {selected > (game?.from ?? 0) && sections.length < MAX_GAMES && (
+                  <button onClick={() => setDoc(splitGame(doc, selected, gameTitles('blank')))}>🎮 {t('game_split')}</button>
+                )}
                 <button className="ghost" onClick={() => remove(selected)} title={t('delete_question')}>🗑 {t('act_delete')}</button>
               </div>
               <QuestionEditor
@@ -258,7 +324,8 @@ function SettingsPanel({
 }) {
   const t = useT();
   const s = doc.settings;
-  const check = (key: 'streakBonus' | 'comebackBonus' | 'autoAdvance' | 'shuffleOptions' | 'lockLobbyOnStart', label: string) => (
+  const games = sectionsOf(doc).length > 0;
+  const check = (key: 'positionBonus' | 'streakBonus' | 'comebackBonus' | 'autoAdvance' | 'shuffleOptions' | 'lockLobbyOnStart', label: string) => (
     <label className="check">
       <input type="checkbox" checked={s[key]} onChange={(e) => setSettings({ [key]: e.target.checked })} />
       {t(label)}
@@ -297,7 +364,7 @@ function SettingsPanel({
         </label>
         <label>
           {t('set_board_every')}
-          <select value={s.leaderboardEvery} onChange={(e) => setSettings({ leaderboardEvery: Number(e.target.value) })}>
+          <select value={s.leaderboardEvery} disabled={games} title={games ? t('game_scores_hint') : undefined} onChange={(e) => setSettings({ leaderboardEvery: Number(e.target.value) })}>
             {[1, 2, 3, 5].map((n) => (
               <option key={n} value={n}>
                 {t('board_every_n', { n })}
@@ -305,7 +372,20 @@ function SettingsPanel({
             ))}
           </select>
         </label>
+        <label>
+          {t('set_start_points')}
+          <input
+            type="number"
+            min={0}
+            max={START_POINTS_MAX}
+            step={50}
+            value={s.startPoints}
+            onChange={(e) => setSettings({ startPoints: Math.min(START_POINTS_MAX, Math.max(0, Math.round(Number(e.target.value) || 0))) })}
+          />
+        </label>
       </div>
+      {games && <p className="hint">🎮 {t('game_scores_hint')}</p>}
+      {games && check('positionBonus', 'set_position_bonus')}
       {check('streakBonus', 'set_streak')}
       {check('comebackBonus', 'set_comeback')}
       {check('shuffleOptions', 'set_shuffle')}

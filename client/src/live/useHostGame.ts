@@ -31,6 +31,8 @@ export function useHostGame(pin: string): { g: HostGameState | null; error: Live
 
 /** Join link players can open directly (the landing page reads ?pin=). */
 export const joinUrl = (pin: string) => `${location.origin}${import.meta.env.BASE_URL}?pin=${pin}`;
+/** What a phone opens to stand in for a seat's controller (the key after # never reaches a server log). */
+export const phonePadUrl = (pin: string, seat: number, key: string) => `${location.origin}${import.meta.env.BASE_URL}pad/${pin}/${seat}#${key}`;
 /** The join address without scheme or PIN, for reading off a screen. */
 export const joinHost = () => `${location.host}${import.meta.env.BASE_URL}`.replace(/\/$/, '');
 export const spacedPin = (pin: string) => `${pin.slice(0, 3)} ${pin.slice(3)}`;

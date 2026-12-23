@@ -1,5 +1,6 @@
 // Daero's Quiz — USB master firmware (ESP32 DevKit).
-// Spec: hardware/CONTROLLERS.md §4–§7. Board: "ESP32 Dev Module". Needs the
+// Spec: hardware/CONTROLLERS.md §4–§7. Board: "ESP32 Dev Module", or an ESP32-C3
+// ("ESP32C3 Dev Module", "USB CDC On Boot: Enabled"). Needs the
 // DQRadio library (../common); see ../README.md.
 //
 // Radio callbacks only push events into a queue; the loop turns them into
@@ -16,11 +17,18 @@
 
 using namespace dq;
 
-constexpr uint16_t FW_VERSION = 100;  // 1.0.0
+constexpr uint16_t FW_VERSION = 110;  // 1.1.0
 constexpr uint8_t SERIAL_VERSION = 1;
 
+#if CONFIG_IDF_TARGET_ESP32C3  // a C3 SuperMini as the receiver: its blue LED lights on LOW
+constexpr uint8_t PIN_STATUS_LED = 8;
+constexpr uint8_t PIN_BOOT = 9;
+constexpr bool LED_ON = LOW;
+#else
 constexpr uint8_t PIN_STATUS_LED = 2;
 constexpr uint8_t PIN_BOOT = 0;
+constexpr bool LED_ON = HIGH;
+#endif
 
 constexpr uint32_t SEAT_OFF_MS = 6000;
 constexpr uint32_t SEAT_REPORT_MS = 10000;
@@ -298,6 +306,11 @@ void handlePacket(const Event& e, uint32_t now) {
     s.lastSeq = seq;
     s.battMv = h.battMv;
     s.fw = h.fw;
+    if (debugLatency) {  // what it holds down, to check its wiring: big, 1, 2, 3, 4
+      Serial.printf("# held %d ", n);
+      for (int b = 0; b < GROUPS; b++) Serial.print(h.held & (1 << b) ? BUTTON_NAMES[b] : '-');
+      Serial.println();
+    }
     sendWelcome(e.mac, T_WELCOME, n);
     // It shows its own idle look until told otherwise: send what it should show.
     if ((h.flags & F_FRESH) && s.online && s.appLights) {
@@ -511,12 +524,16 @@ void statusLed(uint32_t now) {
   else if (appConnected) on = true;               // solid: app connected
   else on = (now / 1000) % 2;                     // slow blink: no app
   if (now - trafficAt < 30) on = !on;             // flicker: traffic
-  digitalWrite(PIN_STATUS_LED, on ? HIGH : LOW);
+  digitalWrite(PIN_STATUS_LED, on ? LED_ON : !LED_ON);
 }
 
 // ---------------------------------------------------------------- main
 
 void setup() {
+#if CONFIG_IDF_TARGET_ESP32C3
+  Serial.setTxBufferSize(1024);  // the C3's own USB: room for a burst, and no long
+  Serial.setTxTimeoutMs(20);     // wait when nobody reads it
+#endif
   Serial.begin(115200);
   pinMode(PIN_STATUS_LED, OUTPUT);
   pinMode(PIN_BOOT, INPUT_PULLUP);
@@ -525,6 +542,9 @@ void setup() {
   events = xQueueCreate(64, sizeof(Event));
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
+#if CONFIG_IDF_TARGET_ESP32C3
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // the SuperMini's aerial (§3.1)
+#endif
   esp_wifi_set_ps(WIFI_PS_NONE);
   esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
   esp_wifi_get_mac(WIFI_IF_STA, myMac);

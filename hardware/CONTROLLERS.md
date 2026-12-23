@@ -368,6 +368,7 @@ Fields are separated by single spaces.
 |---|---|
 | **ESP32 DevKitC** (ESP32-WROOM-32, 38 or 30 pin) | a **CP2102** USB chip is the easiest: drivers come with Windows, macOS and Linux. **CH340** works too, but older Windows may need its driver. The **WROOM-32U** with an external antenna helps if range is short |
 | A **good USB data cable** | charge-only cables are the #1 "it doesn't show up" cause |
+| or an **ESP32-C3 SuperMini** | works as the receiver too: no driver needed, its blue LED (GPIO 8) is the status light and BOOT is GPIO 9. Its aerial is weaker, so check the range |
 | *(optional)* 1 × WS2812B status LED on **GPIO 16** (5 V pin + GND), or use the board's LED on GPIO 2 if it has one | |
 | *(optional)* a small case | **not metal**. Put it in front of or on top of the TV stand, not behind the TV (its metal back blocks 2.4 GHz) |
 
@@ -500,3 +501,12 @@ button behaviour above makes sense.
 - **First build without hardware:** the first version simulates the 6 seats on
   the keyboard, so the whole flow can be built and tested before the
   controllers exist.
+
+---
+
+## If a controller breaks during a game
+
+A phone can take its place: on the big screen press **📱 Use a phone** in the
+controllers' strip, choose the team and scan the code. The phone shows the same five
+buttons and lights; the team keeps its score. **Stop** gives the seat back to the
+controller.

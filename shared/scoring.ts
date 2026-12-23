@@ -6,6 +6,8 @@ export interface ScoreInput {
   points: number;
   timeLimitSec: number;
   speedBonus: boolean;
+  /** The bonus drops in steps (see `stepShare`) instead of by `speedWeight`. */
+  speedSteps?: boolean;
   /** Quiz setting in [0, 1]: 0 = speed ignored, 0.5 = last-second answer earns half, 1 = speed is everything. */
   speedWeight: number;
   /** From grade(): 1 correct, 0 wrong, in between for partial multi-select. */
@@ -15,6 +17,9 @@ export interface ScoreInput {
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Stepped speed bonus: everything within the first second, 10 % less for each one after, never under half. */
+export const stepShare = (responseMs: number) => clamp(110 - 10 * Math.ceil(responseMs / 1000), 50, 100) / 100;
 
 /** Wager questions: the shares of their score a player can bet, in %. */
 export const WAGER_SHARES = [0, 25, 50, 100] as const;
@@ -30,6 +35,6 @@ export function wagerStake(score: number, points: number, share: number): number
 export function scoreAnswer(s: ScoreInput): number {
   if (s.points <= 0 || s.fraction <= 0) return 0;
   const used = clamp(s.responseMs / (s.timeLimitSec * 1000), 0, 1);
-  const speedMult = s.speedBonus ? 1 - clamp(s.speedWeight, 0, 1) * used : 1;
+  const speedMult = !s.speedBonus ? 1 : s.speedSteps ? stepShare(s.responseMs) : 1 - clamp(s.speedWeight, 0, 1) * used;
   return Math.round(s.points * clamp(s.fraction, 0, 1) * speedMult);
 }

@@ -50,10 +50,13 @@ export function fromSnapshot(json: string): LiveGame | null {
   } catch {
     return null;
   }
-  if (s?.v !== SNAPSHOT_VERSION || !quizDocSchema.safeParse(s.doc).success) return null;
+  const doc = s?.v === SNAPSHOT_VERSION ? quizDocSchema.safeParse(s.doc) : null;
+  if (!doc?.success) return null;
   const { v: _v, players, banned, prevRanks, ...rest } = s;
   const g: LiveGame = {
     ...rest,
+    // Parsed: settings added since get their defaults.
+    doc: doc.data,
     // Added after version 1 shipped: older snapshots lack it.
     maxPlayers: rest.maxPlayers ?? MAX_PLAYERS,
     reactionsOn: rest.reactionsOn ?? true,
@@ -62,8 +65,11 @@ export function fromSnapshot(json: string): LiveGame | null {
     awardIndex: rest.awardIndex ?? -1,
     wagerEndsAt: rest.wagerEndsAt ?? null,
     buzz: rest.buzz ?? null,
+    bomb: rest.bomb ?? null,
+    dart: rest.dart ?? null,
+    phones: (rest.phones ?? []).map((p) => ({ ...p, socketId: null })),
     seed: rest.seed ?? randomBytes(16).toString('hex'),
-    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, ranks: p.ranks ?? [], idle: p.idle ?? 0, seat: p.seat ?? null, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
+    players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, pct: p.pct ?? 100, gameScore: p.gameScore ?? p.score, ranks: p.ranks ?? [], idle: p.idle ?? 0, seat: p.seat ?? null, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),
     banned: new Set(banned),
     prevRanks: new Map(prevRanks),
   };

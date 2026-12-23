@@ -5,7 +5,7 @@ The firmware for the physical controllers in [`../CONTROLLERS.md`](../CONTROLLER
 | Folder | What | Board |
 |---|---|---|
 | `controller/` | each wireless controller: buttons, status LED, sleep, pairing | ESP32-C3 (SuperMini or similar) |
-| `master/` | the USB receiver: ESP-NOW ↔ the serial lines the presenter page reads | ESP32 DevKit (WROOM-32) |
+| `master/` | the USB receiver: ESP-NOW ↔ the serial lines the presenter page reads | ESP32 DevKit (WROOM-32), or another ESP32-C3 |
 | `common/` | `dq_radio.h`, the radio packets both sides share (an Arduino library, "DQRadio") | — |
 | `test/` | native tests of the pure parts (debounce, light effects, the command parser) | your computer |
 
@@ -15,9 +15,9 @@ it to the hardware.
 
 ## What you need
 
-- **Arduino-ESP32 core 3.x** (3.3.10, ESP-IDF 5.5, is the one it's written for).
-  Controller firmware 1.2.0 (one-colour LED) has passed the native tests but
-  **hasn't been compiled with the ESP32 tools or run on a board yet**.
+- **Arduino-ESP32 core 3.x** (tested with 3.3.10, ESP-IDF 5.5).
+  Controller 1.2.0 and receiver 1.1.0 have been run on two ESP32-C3 boards:
+  they start, pair and stay connected.
 - The **DQRadio** library from `common/`.
 
 ## Building with arduino-cli
@@ -56,7 +56,7 @@ C3's own USB), the master is `esp32:esp32:esp32` ("ESP32 Dev Module").
    to `DQRadio` (or make a link to it). The sketches include `<dq_radio.h>`.
 3. Open `controller/controller.ino`, pick **ESP32C3 Dev Module**, set **USB CDC
    On Boot: Enabled**, and upload. For `master/master.ino`, pick **ESP32 Dev
-   Module**.
+   Module**, or the same settings as the controller if the receiver is a C3 too.
 
 If you change `common/dq_radio.h`, copy it again (a link avoids that).
 
@@ -81,6 +81,29 @@ No receiver, batteries or wiring needed, just the ESP32-C3 and a USB cable:
 4. With an LED (long leg to pin **10** through 220 Ω, short leg to **G**): lit for
    half a second when it starts, then fast blinking (ready to pair).
 
+## A controller on a breadboard
+
+The final firmware and pins, without the case, batteries or power switch: an
+ESP32-C3, five 6×6×5 mm tactile switches, an LED and a resistor.
+
+![Where every wire goes](breadboard/wiring.png)
+
+The same, [step by step](breadboard/steps.png). (`breadboard/draw.py` draws both and
+checks them against the pins in `controller.ino`.)
+
+| ESP32-C3 pin | To |
+|---|---|
+| 3, 4, 5, 6 | buttons ▲ ◆ ● ■, left legs |
+| 1 | big button, left legs |
+| 10 | 220 Ω resistor (100–330), then the LED's long leg |
+| G | the buttons' right legs, the LED's short leg |
+| 0 | G: no battery reading. Left loose, it could look like an empty battery |
+
+- **The switches go over the groove**, the only way their legs fit: the legs facing
+  each other over it are joined inside. One that always reads as pressed is turned
+  the wrong way.
+- **Power:** over USB. A computer to test, a phone charger to be wireless.
+
 ## First run
 
 1. Flash the master and open its serial monitor at 115200. It prints
@@ -103,6 +126,7 @@ these commands there:
 | Command | |
 |---|---|
 | `info` | firmware, mode, seat, master, channel, battery, presses so far |
+| `pins` | what each button pin reads: 1 = up, 0 = joined to ground (pressed, or wired wrong) |
 | `pair` | pairing mode (as holding big + ▲ for 3 s) |
 | `forget` | forget the master, then pairing mode |
 | `sleep` | deep sleep now |
@@ -112,7 +136,9 @@ the master's `P` lines for the "six at once" test.
 
 **The master** logs only as `#` lines, which the web app ignores. Send it
 `# latency on` (and `# latency off`) to get `# latency <µs>` after each `P`/`R`
-line: the time from the radio to the serial write.
+line: the time from the radio to the serial write. It also prints `# held <seat> B1234`
+with every heartbeat (every 2 s): the buttons that seat holds down, `-` for the others. One
+that shows without being pressed is wired wrong.
 
 ## Notes
 

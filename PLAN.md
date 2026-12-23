@@ -851,3 +851,51 @@ using them stays private.
 
 Next: playtest the five with real people, then release the ones that work
 (Settings → Features).
+
+### Phase 18 — New Year's Eve games (six controllers, one quizmaster)
+
+Five games from a friend's briefing, in four steps. The app's own button
+colours and shapes stay.
+
+**Step 1, as built:**
+- **Games within a quiz** (`shared/games.ts`): named runs of questions, each
+  with its own reading time. Scores show only when a game ends; tied teams share
+  a position. Settings: `startPoints`, and `positionBonus` (points won, bets
+  included, × 0.95 / 1 / 1 / 1.05 / 1.1 / 1.2 by position after the last game).
+- **Year in Review**: single choice + `speedSteps` (100 % in the first second,
+  10 % less each second, never under 50 %). The question shows first; the
+  answers and the clock come together.
+- **Password**: judged Buzz in + `aloud` (only the host's screen has the
+  question, no time limit) + `letter` (big on screen, with a strip of how each
+  letter went).
+- The editor's "Add a game" sets either up (Password: a question per letter).
+
+**Step 2, as built:** The Price is Right (`price`, a preview type). The counter
+is `(max + 1)^(time share) - 1`, so each power of ten takes about as long; the time limit
+is its speed. The big button locks in what the server's clock says it showed.
+Closest without going over 100, then 15 less per place, 0 for 6th, for going
+over and for not pressing; the same number shares a place. A lock-in shows
+without saying whose (`quiet`).
+
+**Step 3, as built:** Pass the Bomb (`bomb`, a preview type). One hidden 60 s
+fuse runs across all its questions, and only burns while one is open. A right
+answer passes the bomb to a random other team and never resets the fuse; a wrong
+one cuts 10 s (which can set it off) and brings the same team a new question.
+Boom: −100, never below 0. Next lights a new fuse, on a random team, with the
+game's reading time. A fuse gets through about ten questions; "Finish this game
+now" (any game, at a reveal) leaves the unused ones out. If they run out first,
+the bomb is defused. A quiz now holds up to 200 questions.
+
+**Step 4, as built:** Poisonous Dart (`dart`, a preview type). The question
+shows and teams have 30 s to outbid each other with their five buttons (20, 50,
+100, 150, 200). Only a higher bet takes the lead, so the first one stands on a
+tie, and 200 ends the betting at once. The highest bidder has 15 s to pick a
+team (▲ ◆ ● ■ and the big button; otherwise it's drawn), which then sees the
+answers and has 15 s. Right: it wins the stake and the bidder loses it, never
+below 0. Wrong or too late: the bidder wins it. A team without points can bet;
+the position bonus applies to what's won. Nobody bets: nothing happens.
+
+**Backup, as built:** a phone can stand in for any controller, at any time. On
+the big screen: 🎮 → "Use a phone" → the team → scan the code. It shows the same
+five buttons and lights and plays as that seat, so the team keeps its score. The
+extra trip its presses take counts in the seat's latency credit.

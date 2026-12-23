@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
+import { isQuiet } from '../../../shared/questionTypes';
 import { ButtonlessWarning } from '../controllers/SeatStrip';
 import { useT } from '../i18n';
-import { Countdown, Leaderboard, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, Letters, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
+import { BombBanner } from '../live/partyTypes';
 import { WagerBadge, WagerHead } from '../live/Wager';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';
@@ -48,13 +50,16 @@ export function HostLive() {
       case 'intro':
         return t('live_show_answers');
       case 'open':
-        return t('live_stop_reveal');
+        if (g.dart) return t(`dart_next_${g.dart.step}`);
+        return t(g.bomb ? 'bomb_skip' : g.question?.buzz?.aloud ? 'game_skip_letter' : 'live_stop_reveal');
       case 'reveal': {
         const last = g.questionIndex >= g.questionCount - 1;
-        return last ? t('live_final_results') : t('live_next');
+        if (last) return t('live_final_results');
+        if (g.game && g.game.question === g.game.questions - 1) return t('game_show_scores');
+        return t(g.bomb?.outcome === 'boom' ? 'bomb_new_fuse' : 'live_next');
       }
       case 'leaderboard':
-        return t('live_next_question');
+        return g.nextGame ? t('game_start_next', { game: g.nextGame }) : t('live_next_question');
       case 'podium':
         return g.awardCount ? t('live_show_awards') : t('live_close_game');
       case 'awards':
@@ -136,9 +141,21 @@ export function HostLive() {
             <button
               className="primary big"
               disabled={g.paused || (g.phase === 'lobby' && g.playerCount === 0)}
-              onClick={() => (g.phase === 'lobby' ? socket.emit('host:start', ack) : socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, ack))}
+              onClick={() => (g.phase === 'lobby' ? socket.emit('host:start', ack) : socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex, step: g.dart?.step }, ack))}
             >
               {nextLabel()} →
+            </button>
+          )}
+          {/* Enough of this game: its other questions are left out. (The bomb: only after a bang, it moves on by itself.) */}
+          {g.phase === 'reveal' && g.game && g.game.question < g.game.questions - 1 && (!g.bomb || g.bomb.outcome === 'boom') && (
+            <button
+              className="ghost"
+              disabled={g.paused}
+              onClick={() => {
+                if (confirm(t('game_finish_confirm', { n: g.game!.questions - 1 - g.game!.question }))) socket.emit('host:finishGame', { questionIndex: g.questionIndex }, ack);
+              }}
+            >
+              🏁 {t('game_finish')}
             </button>
           )}
         </section>
@@ -147,6 +164,7 @@ export function HostLive() {
           <h3>
             {t('live_players')} ({g.playerCount}/{g.maxPlayers})
           </h3>
+          {g.scoresHidden && <p className="hint">🙈 {t('game_scores_hidden')}</p>}
           <ul className="player-list">
             {g.players.map((p) => (
               <li key={p.id} className={p.connected ? '' : 'offline'}>
@@ -155,8 +173,8 @@ export function HostLive() {
                   {p.seat !== null && <span title={t('controllers')}>🎮 </span>}
                   {p.name}
                 </span>
-                {(g.phase === 'open' || g.phase === 'wager') && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
-                {g.phase !== 'lobby' && <span className="pl-score">{p.score}</span>}
+                {(g.phase === 'wager' || (g.phase === 'open' && !g.bomb && !g.dart && !(g.question && isQuiet(g.question.type)))) && <span className="pl-ans">{p.answered ? '✓' : '…'}</span>}
+                {g.phase !== 'lobby' && !g.scoresHidden && <span className="pl-score">{p.score}</span>}
                 {!over && (
                   <button
                     className="ghost icon small"
@@ -229,20 +247,30 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
     const reveal = g.phase === 'reveal';
     return (
       <div>
+        <Letters game={g.game} />
+        {/* Read out by the host: only this screen has the question. */}
+        {g.readPrompt && (
+          <div className="read-out">
+            <span className="hint">📖 {t('buzz_read_out')}</span>
+            <p>{g.readPrompt}</p>
+          </div>
+        )}
         {/* Covered like on the big screen (this one may be projected); peeking shows it. */}
         <QuestionHeader
           q={peek && g.peekImage ? { ...q, image: g.peekImage, cover: undefined } : q}
           index={g.questionIndex}
           count={g.questionCount}
+          game={g.game}
           image={headerShowsImage(q)}
           clock={questionClock(g)}
           clear={peek}
         />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
+        {g.phase === 'intro' && g.bomb && <BombBanner bomb={g.bomb} points={q.points} />}
         <QuestionCountdown g={g} />
         <div className="row-between">
-          <span className="hint">{g.phase !== 'intro' && t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</span>
+          <span className="hint">{g.phase !== 'intro' && !g.bomb && !g.dart && t('live_answered_count', { n: g.answeredCount, total: g.playerCount })}</span>
           {!reveal && (
             <button className="ghost small" onClick={() => setPeek((p) => !p)}>
               {peek ? t('live_hide_answer') : t('live_peek_answer')}

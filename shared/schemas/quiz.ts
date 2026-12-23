@@ -1,7 +1,19 @@
 import { z } from 'zod';
-import { questionSchema } from '../questionTypes';
+import { itemId, questionSchema } from '../questionTypes';
 
-export const MAX_QUESTIONS = 100;
+export const MAX_QUESTIONS = 200;
+export const MAX_GAMES = 20;
+export const GAME_TITLE_MAX = 40;
+export const START_POINTS_MAX = 100_000;
+
+/** A named game within the quiz (shared/games.ts): the questions whose `game` is its id. */
+export const quizGameSchema = z.object({
+  id: itemId,
+  title: z.string().max(GAME_TITLE_MAX),
+  /** Seconds the question shows before the answers appear and the clock starts; null = the quiz's `readSeconds`. */
+  readSeconds: z.number().int().min(0).max(60).nullable(),
+});
+export type QuizGame = z.infer<typeof quizGameSchema>;
 
 export const quizSettingsSchema = z.object({
   /** 0–1. See shared/scoring.ts. */
@@ -19,7 +31,18 @@ export const quizSettingsSchema = z.object({
   /** Refuse new players once the game has started. */
   lockLobbyOnStart: z.boolean(),
   /** Show the leaderboard after every N questions. */
+  /** Not used in a quiz split into games: scores then show at the end of each game. */
   leaderboardEvery: z.number().int().min(1).max(10),
+  /** The quiz's games (empty = not split into games). */
+  games: z
+    .array(quizGameSchema)
+    .max(MAX_GAMES)
+    .refine((gs) => new Set(gs.map((g) => g.id)).size === gs.length, 'duplicate game ids')
+    .default([]),
+  /** Points every player starts with. */
+  startPoints: z.number().int().min(0).max(START_POINTS_MAX).default(0),
+  /** Points won are multiplied by the position after the last game (POSITION_PCT in shared/games.ts). */
+  positionBonus: z.boolean().default(false),
 });
 export type QuizSettings = z.infer<typeof quizSettingsSchema>;
 
@@ -32,6 +55,9 @@ export const DEFAULT_SETTINGS: QuizSettings = {
   shuffleOptions: true,
   lockLobbyOnStart: false,
   leaderboardEvery: 1,
+  games: [],
+  startPoints: 0,
+  positionBonus: false,
 };
 
 /**

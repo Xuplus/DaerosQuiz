@@ -1,15 +1,18 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState } from '../../../shared/protocol';
+import { MAX_SEATS } from '../../../shared/controllers';
 import { ButtonlessWarning, SeatStrip } from '../controllers/SeatStrip';
 import { simKey } from '../controllers/keyboard';
 import { useControllers, type Controllers } from '../controllers/useControllers';
 import { useT } from '../i18n';
 import { Confetti } from '../live/Confetti';
-import { Countdown, Leaderboard, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
+import { Countdown, Leaderboard, Letters, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
-import { hidesClock } from '../../../shared/questionTypes';
+import { hidesClock, isQuiet } from '../../../shared/questionTypes';
+import { BombBanner } from '../live/partyTypes';
 import { AnswerBoard, headerShowsImage } from '../live/types';
+import { Fit } from '../live/Fit';
 import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
@@ -66,7 +69,7 @@ export function Present() {
         e.preventDefault();
         if (g.paused || g.phase === 'ended' || (g.phase === 'lobby' && g.playerCount === 0)) return;
         if (g.phase === 'lobby') socket.emit('host:start', () => {});
-        else socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex }, () => {});
+        else socket.emit('host:next', { phase: g.phase, questionIndex: g.questionIndex, step: g.dart?.step }, () => {});
       } else if (k === 'p' && g.phase !== 'lobby' && g.phase !== 'ended') socket.emit('host:pause', { paused: !g.paused });
       else if (k === 'f') toggleFullscreen();
       else if (k === 'm') setSoundOn(!sound.on);
@@ -123,9 +126,13 @@ export function Present() {
       </header>
 
       {/* Keyed by phase + question (+ award) so each step replays its entry animation. */}
-      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}`}>
-        <Stage g={g} pads={pads} />
+      <main className="present-stage" key={`${g.phase}-${g.questionIndex}-${g.awardIndex}-${g.dart?.step ?? ''}`}>
+        <Fit>
+          <Stage g={g} pads={pads} />
+        </Fit>
       </main>
+      {/* Outside the stage, which would hold a full-screen layer in. */}
+      {g.phase === 'podium' && <Confetti delayMs={PODIUM_WINNER_MS} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
@@ -170,6 +177,7 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
             <figcaption className="hint">{t('live_scan_to_join')}</figcaption>
           </figure>
         </div>
+        {g.nextGame && <p className="next-game">{t('game_first_up', { game: g.nextGame })}</p>}
         {(pads.on || g.players.some((p) => p.seat !== null)) && <ButtonlessWarning g={g} />}
         {players.length ? (
           <ul className="name-chips">
@@ -199,18 +207,22 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
 
   if ((g.phase === 'intro' || g.phase === 'open' || g.phase === 'reveal') && q) {
     const reveal = g.phase === 'reveal';
+    const showsImage = g.phase === 'intro' || headerShowsImage(q);
     return (
-      <div className="present-question">
-        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} image={g.phase === 'intro' || headerShowsImage(q)} clock={questionClock(g)} />
+      <div className={`present-question ${showsImage && q.image ? 'with-image' : ''}`}>
+        <Letters game={g.game} />
+        <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} game={g.game} image={showsImage} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
         {g.phase === 'intro' && g.introEndsAt && <Countdown endsAt={g.introEndsAt} totalMs={g.readMs} pausedAt={g.pausedAt} />}
         <QuestionCountdown g={g} />
+        {/* A new fuse: who it landed on, while the question can be read. */}
+        {g.phase === 'intro' && g.bomb && <BombBanner bomb={g.bomb} points={q.points} />}
         {g.phase !== 'intro' && (
           <>
             {/* Host state carries the solution: the big screen only ever shows it through the reveal. */}
             {/* Never what's right: the presenter's judge buttons carry no answer. */}
             <AnswerBoard q={q} reveal={reveal ? g.reveal : null} peek={null} variant="present" live={{ ...livePlay(g), judge: { onJudge: (right) => judge(g, right), keys: true } }} />
-            <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>
+            {!g.bomb && !g.dart && <p className="present-answered">{t('live_answered_count', { n: reveal ? (g.reveal?.answered ?? 0) : g.answeredCount, total: g.playerCount })}</p>}
           </>
         )}
         {reveal && g.reveal?.explanation && <p className="explanation">💡 {g.reveal.explanation}</p>}
@@ -221,8 +233,10 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
   if (g.phase === 'leaderboard') {
     return (
       <div className="present-board">
-        <h2>{t('live_leaderboard')}</h2>
-        <Leaderboard entries={(g.leaderboard ?? []).slice(0, PRESENTER_BOARD_SIZE)} animate />
+        <h2>{g.game?.title ? t('game_scores_after', { game: g.game.title }) : t('live_leaderboard')}</h2>
+        {/* Between games every controller team shows (six at most), whatever the usual size. */}
+        <Leaderboard entries={(g.leaderboard ?? []).slice(0, g.game ? MAX_SEATS : PRESENTER_BOARD_SIZE)} animate />
+        {g.nextGame && <p className="next-game">{t('game_up_next', { game: g.nextGame })}</p>}
       </div>
     );
   }
@@ -254,28 +268,36 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
           <AwardList awards={g.awards} />
         </div>
       )}
-      {staged && <Confetti delayMs={PODIUM_WINNER_MS} />}
     </div>
   );
 }
 
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
 function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
-  const prev = useRef<{ phase: string; q: number; award: number; players: number; buzz: number | null } | null>(null);
+  const prev = useRef<{ phase: string; q: number; award: number; players: number; buzz: number | null; answered: number; dart: string; top: number } | null>(null);
   const fanfare = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!g) return;
     const p = prev.current;
-    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount, buzz: g.buzz?.at ?? null };
+    prev.current = { phase: g.phase, q: g.questionIndex, award: g.awardIndex, players: g.playerCount, buzz: g.buzz?.at ?? null, answered: g.answeredCount, dart: g.dart?.step ?? '', top: g.dart?.top ?? 0 };
     if (!p) return; // nothing plays for the state we arrive in
     if (g.phase === 'lobby' && g.playerCount > p.players) sfx.join();
     // Buzz in: someone buzzed; a turn ended and the question goes on (it was wrong).
     if (g.buzz && g.buzz.at !== p.buzz) sfx.buzz();
     else if (!g.buzz && p.buzz !== null && g.phase === 'open' && p.q === g.questionIndex) sfx.wrong();
+    // Someone locked in: everyone hears it, nobody knows who.
+    if (g.phase === 'open' && p.phase === 'open' && p.q === g.questionIndex && g.question && isQuiet(g.question.type) && g.answeredCount > p.answered) sfx.lock();
+    // The dart: a higher bet, the betting won, and on its way to someone.
+    if (g.phase === 'open' && p.phase === 'open' && p.q === g.questionIndex && g.dart) {
+      if (g.dart.step !== p.dart) (g.dart.step === 'pick' ? sfx.buzz : sfx.pass)();
+      else if (g.dart.top > p.top) sfx.lock();
+    }
     if (p.phase === g.phase && p.q === g.questionIndex && p.award === g.awardIndex) return;
     if (g.phase === 'wager' || g.phase === 'intro') sfx.question();
     else if (g.phase === 'open') sfx.open();
+    else if (g.phase === 'reveal' && g.bomb) (g.bomb.outcome === 'boom' ? sfx.boom : g.bomb.outcome === 'wrong' ? sfx.wrong : sfx.pass)();
+    else if (g.phase === 'reveal' && g.dart?.outcome === 'wrong') sfx.wrong();
     else if (g.phase === 'reveal') sfx.reveal();
     else if (g.phase === 'leaderboard') sfx.leaderboard();
     else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
@@ -289,6 +311,15 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     else stopMusic();
     return stopMusic;
   }, [lobby, audible]);
+
+  // The bomb's fuse ticks evenly while it burns.
+  const burning = g?.phase === 'open' && !g.paused && !!g.bomb;
+  useEffect(() => {
+    if (!burning) return;
+    let n = 0;
+    const h = setInterval(() => sfx.fuse(n++ % 2 === 1), 500);
+    return () => clearInterval(h);
+  }, [burning]);
 
   // No ticks when the countdown is hidden (they'd give the time away) or stopped (a Buzz in turn).
   const ticking = g?.phase === 'open' && !g.paused && g.question && !hidesClock(g.question.type) ? g.closesAt : null;

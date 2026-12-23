@@ -281,3 +281,88 @@ test('sockets: the presenter answers for its seats; they go offline with it', as
     [false, false],
   );
 });
+
+test('sockets: a phone stands in for a controller, as buttons and lights only', async () => {
+  const quiz = (await host.call('POST', '/quizzes', { title: 'Phones' })).body.quiz;
+  const doc = { ...quiz.doc, settings: { ...quiz.doc.settings, readSeconds: 0 }, questions: [tf('q1')] };
+  await host.call('PUT', `/quizzes/${quiz.id}`, { doc, revision: 0 });
+  const present = sock(host.cookie);
+  let last: HostGameState | null = null;
+  const presses: { seat: number; button: number }[] = [];
+  present.on('host:state', (s) => (last = s));
+  present.on('host:padPress', (e) => presses.push(e));
+  const opened = await present.timeout(2000).emitWithAck('host:open', { quizId: quiz.id });
+  assert.ok(opened.ok);
+  const pin = opened.pin;
+  const keyOf = (seat: number) => last?.phones.find((p) => p.seat === seat)?.key;
+  const onOf = (seat: number) => last?.phones.find((p) => p.seat === seat)?.on;
+
+  const phone = sock();
+  const shows: unknown[] = [];
+  let gone = 0;
+  phone.on('pad:show', (e) => shows.push(e));
+  phone.on('pad:gone', () => gone++);
+  // Only hosts hand out seats, and the PIN isn't enough to take one.
+  assert.deepEqual(await phone.timeout(2000).emitWithAck('host:phone', { seat: 3, on: true }), { ok: false, error: 'unauthorized' });
+  assert.deepEqual(await present.timeout(2000).emitWithAck('host:phone', { seat: 7, on: true }), { ok: false, error: 'bad_request' });
+  assert.ok((await present.timeout(2000).emitWithAck('host:phone', { seat: 3, on: true })).ok);
+  const key = (await until(() => keyOf(3)))!;
+  assert.deepEqual(await phone.timeout(2000).emitWithAck('pad:join', { pin, seat: 3, key: 'guess' }), { ok: false, error: 'forbidden' });
+  assert.deepEqual(await phone.timeout(2000).emitWithAck('pad:join', { pin, seat: 2, key }), { ok: false, error: 'forbidden' }, 'a key is for its own seat');
+  phone.emit('pad:press', { button: 0 });
+
+  // Lights sent before it comes are waiting for it.
+  const lights = idleLights(3);
+  present.emit('host:phoneShow', { seat: 3, lights });
+  assert.ok((await present.timeout(2000).emitWithAck('host:attach', { pin })).ok); // the lights are in by now
+  assert.ok((await phone.timeout(2000).emitWithAck('pad:join', { pin, seat: 3, key })).ok);
+  await until(() => onOf(3));
+  assert.equal(last!.playerCount, 0, 'the phone is not a player');
+  await until(() => shows.length);
+  assert.deepEqual(shows, [{ lights }]);
+  phone.emit('pad:press', { button: 0 });
+  phone.emit('pad:press', { button: 9 });
+  phone.emit('pad:press', { button: 4 });
+  await until(() => presses.length === 2);
+  assert.deepEqual(presses, [{ seat: 3, button: 0 }, { seat: 3, button: 4 }], 'nothing from before it had the seat, no made-up buttons');
+
+  // The key never reaches players.
+  const player = sock();
+  let pub = '';
+  player.on('game:state', (s) => (pub = JSON.stringify(s)));
+  assert.ok((await player.timeout(2000).emitWithAck('player:join', { pin, name: 'Ann', clientId: 'client-ann-1' })).ok);
+  await until(() => pub);
+  assert.ok(!pub.includes(key) && !pub.includes('phones'));
+
+  // It drops and comes back with the same key; the lights come again.
+  phone.disconnect();
+  await until(() => onOf(3) === false);
+  const again = sock();
+  let shownAgain: unknown = null;
+  again.on('pad:show', (e) => (shownAgain = e));
+  let goneAgain = 0;
+  again.on('pad:gone', () => goneAgain++);
+  assert.ok((await again.timeout(2000).emitWithAck('pad:join', { pin, seat: 3, key })).ok);
+  await until(() => shownAgain);
+  assert.deepEqual(shownAgain, { lights });
+  // A new code replaces it.
+  assert.ok((await present.timeout(2000).emitWithAck('host:phone', { seat: 3, on: true })).ok);
+  await until(() => goneAgain);
+  assert.equal((await again.timeout(2000).emitWithAck('pad:join', { pin, seat: 3, key })).ok, false, 'the old key is dead');
+  await until(() => keyOf(3) !== key);
+  // The big screen goes away: the phone is told.
+  assert.ok((await again.timeout(2000).emitWithAck('pad:join', { pin, seat: 3, key: keyOf(3)! })).ok);
+  shownAgain = null;
+  present.close();
+  await until(() => shownAgain);
+  assert.deepEqual(shownAgain, { lights: null });
+});
+
+test('a phone standing in keeps its key through a restart, offline until it reconnects', () => {
+  const g = createGame({ pin: '123456', quizId: 1, hostId: 1, doc: { title: '', description: '', language: 'en', settings: DEFAULT_SETTINGS, questions: [tf()] }, now: 0 });
+  g.phones.push({ seat: 2, key: 'k', socketId: 'gone' });
+  assert.deepEqual(fromSnapshot(toSnapshot(g))!.phones, [{ seat: 2, key: 'k', socketId: null }]);
+  const old = JSON.parse(toSnapshot(g));
+  delete old.phones;
+  assert.deepEqual(fromSnapshot(JSON.stringify(old))!.phones, []);
+});

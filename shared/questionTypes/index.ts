@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { bombSchema, bombType } from './bomb';
 import { buzzSchema, buzzType, type BuzzSolution, type BuzzSummary } from './buzz';
 import { cashoutSchema, cashoutType, type CashoutSolution, type CashoutSummary } from './cashout';
 import { clockSchema, clockType, type ClockSolution, type ClockSummary } from './clock';
+import { dartSchema, dartType } from './dart';
 import { echoSchema, echoType, type EchoSolution, type EchoSummary } from './echo';
 import { oddSchema, oddType, type OddSolution } from './odd';
 import { catchSchema, catchType, type CatchSolution, type CatchSummary } from './catch';
@@ -12,6 +14,7 @@ import { multi, multiSchema } from './multi';
 import { numberSchema, numberType, type NumberSolution, type NumberSummary } from './number';
 import { padContext, type PadButton, type PadContext, type PadDef, type PadLook, type PadResult } from './pad';
 import { orderSchema, orderType, type OrderSolution, type OrderSummary } from './order';
+import { priceSchema, priceType, type PriceSolution, type PriceSummary } from './price';
 import { pinSchema, pinType, type PinSolution, type PinSummary } from './pin';
 import { single, singleSchema } from './single';
 import { trueFalse, trueFalseSchema } from './trueFalse';
@@ -36,6 +39,9 @@ export const QUESTION_TYPES = {
   odd: oddType,
   echo: echoType,
   buzz: buzzType,
+  price: priceType,
+  bomb: bombType,
+  dart: dartType,
 } as const;
 
 export type QuestionType = keyof typeof QUESTION_TYPES;
@@ -55,15 +61,18 @@ export const questionSchema = z.discriminatedUnion('type', [
   oddSchema,
   echoSchema,
   buzzSchema,
+  priceSchema,
+  bombSchema,
+  dartSchema,
 ]);
 export type Question = z.infer<typeof questionSchema>;
 
 /** A player's answer, of whichever type (boolean, option id(s), number, item ids, links, a point). */
 export type Answer = { [K in QuestionType]: z.infer<(typeof QUESTION_TYPES)[K]['answerSchema']> }[QuestionType];
 /** What's right: shown at the reveal (and to the host if they peek). */
-export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution | ClockSolution | CashoutSolution | OddSolution | EchoSolution | BuzzSolution;
+export type Solution = ChoiceSolution | NumberSolution | OrderSolution | MatchSolution | PinSolution | CatchSolution | ClockSolution | CashoutSolution | OddSolution | EchoSolution | BuzzSolution | PriceSolution;
 /** How the room answered: the reveal's chart, the report's breakdown. */
-export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary | ClockSummary | CashoutSummary | EchoSummary | BuzzSummary;
+export type AnswerSummary = ChoiceSummary | NumberSummary | OrderSummary | MatchSummary | PinSummary | CatchSummary | ClockSummary | CashoutSummary | EchoSummary | BuzzSummary | PriceSummary;
 
 /** What every type module provides (the optional parts only make sense for some). */
 export interface TypeDef<Q, A> {
@@ -124,6 +133,8 @@ export interface TypeDef<Q, A> {
   close?(q: Q, answers: A[], ctx: { seed: string }): { answer: A; fraction: number }[];
   /** The countdown would give the game away (Stop the clock, Cash out): screens don't show it. */
   hidesClock?: true;
+  /** Screens show that someone answered, never who (The price is right): it would tell the others when to press. */
+  quiet?: true;
   /**
    * One player at a time answers, after buzzing (Buzz in): the engine hands
    * out the turns, and the main clock stops during one.
@@ -134,8 +145,44 @@ export interface TypeDef<Q, A> {
     /** The turn's answer when the host judges it, or (right = false) when its time runs out. */
     verdict(q: Q, ms: number, right: boolean): A;
   };
+  /**
+   * Only one player answers: whoever holds the bomb (Pass the bomb). The
+   * engine keeps the fuse, which runs across consecutive questions, and never
+   * tells any screen how long is left. The question's points are what it costs
+   * to be holding it when it goes off.
+   */
+  bomb?: {
+    /** How long a new fuse burns while questions are open (ms). */
+    fuseMs: number;
+    /** What a wrong answer takes off it (ms). */
+    cutMs: number;
+    /** The holder's answer (null: none yet) once the bomb went off on them. */
+    exploded(a: A | null): A;
+  };
+  /**
+   * Players bet to send the question to someone else, who answers for the
+   * stake (Poisonous dart). The engine runs the steps; what players send in
+   * the first two are `{ bet }` and `{ to }`.
+   */
+  dart?: DartRules;
+  /**
+   * The host reads the question out (Buzz in): only the host's screen has the
+   * prompt before the reveal, and there's no reading time, time limit or speed bonus.
+   */
+  aloud?(q: Q): boolean;
   /** Share of the question's points a wrong answer costs. */
   penalty?(q: Q): number;
+}
+
+export interface DartRules {
+  /** The amounts, from low to high; the highest one ends the betting. */
+  bets: readonly number[];
+  /** How long each step lasts (ms). */
+  betMs: number;
+  pickMs: number;
+  answerMs: number;
+  /** Picks this soon after the betting are refused. */
+  guardMs: number;
 }
 
 /** What a live game knows about a question being played (for `settle` and `stamp`). */
@@ -196,7 +243,8 @@ export function grade(q: Question, answer: unknown): number {
  * (no picture at all if that copy isn't ready), the picture itself after.
  */
 export function toPublicQuestion(q: Question, revealed = false): PublicQuestion {
-  const pub = def(q.type).toPublic(q);
+  let pub = def(q.type).toPublic(q);
+  if (!revealed && isAloud(q)) pub = { ...pub, prompt: '' };
   const cover = coverOf(q);
   if (cover) {
     const copy = coverReady(q, cover) ? cover.image : null;
@@ -227,6 +275,11 @@ export function hidesClock(type: string): boolean {
   return type in QUESTION_TYPES && def(type as QuestionType).hidesClock === true;
 }
 
+/** Whether who has answered stays off the screens until the reveal (The price is right). */
+export function isQuiet(type: string): boolean {
+  return type in QUESTION_TYPES && def(type as QuestionType).quiet === true;
+}
+
 /** Whether players take turns after buzzing (Buzz in). */
 export function isBuzzer(type: string): boolean {
   return type in QUESTION_TYPES && !!def(type as QuestionType).turns;
@@ -236,6 +289,24 @@ export function isBuzzer(type: string): boolean {
 export function turnsOf(q: Question): { turnMs: number | null; verdict(ms: number, right: boolean): Answer } | null {
   const t = def(q.type).turns;
   return t ? { turnMs: t.turnMs(q), verdict: (ms, right) => t.verdict(q, ms, right) as Answer } : null;
+}
+
+/** The bomb's rules, on a question only its holder answers (see `TypeDef.bomb`), or null. */
+export function bombOf(q: Question): { fuseMs: number; cutMs: number; exploded(a: Answer | null): Answer } | null {
+  return (def(q.type).bomb as { fuseMs: number; cutMs: number; exploded(a: Answer | null): Answer } | undefined) ?? null;
+}
+
+/** The dart's rules, on a question played for a bet (see `TypeDef.dart`), or null. */
+export function dartOf(q: Question): DartRules | null {
+  return def(q.type).dart ?? null;
+}
+
+/** Whether only one player gets to answer (the bomb, the dart): it stays out of streaks, awards and "didn't answer" counts. */
+export const isSolo = (q: Question): boolean => bombOf(q) !== null || dartOf(q) !== null;
+
+/** Whether the host reads the question out: no screen but theirs shows it, and it has no time limit. */
+export function isAloud(q: Question): boolean {
+  return def(q.type).aloud?.(q) ?? false;
 }
 
 /** When answers stop on this question in a game with this seed (ms after opening), or null for the time limit. */
@@ -406,6 +477,9 @@ export { BEST_CATCHERS, catchAnswerSchema, type CatchAnswer, type CatchQuestion,
 export { pinDistance, type PinQuestion, type PinSolution, type PinSummary } from './pin';
 export { CLOCK_EXACT_MS, CLOCK_LIMITS, type ClockAnswer, type ClockQuestion, type ClockSolution, type ClockSummary, type PublicClock } from './clock';
 export { CRASH_FROM, CRASH_TO, potShare, type CashoutAnswer, type CashoutQuestion, type CashoutSolution, type CashoutSummary } from './cashout';
+export { PRICE_DECIMALS, PRICE_SHARES, priceAt, priceMs, priceShare, type PriceAnswer, type PriceQuestion, type PriceSolution, type PriceSummary, type PublicPrice } from './price';
 export { oddShare, oddWinners, type OddQuestion, type OddSolution } from './odd';
 export { type EchoAnswer, type EchoQuestion, type EchoSolution, type EchoSummary, type PublicEcho } from './echo';
-export { BUZZ_ANSWER_MAX, BUZZ_ANSWER_SECS, BUZZ_PENALTIES, buzzPick, type BuzzAnswer, type BuzzQuestion, type BuzzSolution, type BuzzSummary, type PublicBuzz } from './buzz';
+export { DART_BETS, DART_TOP, type DartAnswer, type DartQuestion, type DartStep, type PublicDart } from './dart';
+export { BOMB_CUT_MS, BOMB_FUSE_MS, bombPick, type BombAnswer, type BombQuestion } from './bomb';
+export { BUZZ_ANSWER_MAX, BUZZ_ANSWER_SECS, BUZZ_LETTER_MAX, BUZZ_PENALTIES, buzzPick, type BuzzAnswer, type BuzzQuestion, type BuzzSolution, type BuzzSummary, type PublicBuzz } from './buzz';

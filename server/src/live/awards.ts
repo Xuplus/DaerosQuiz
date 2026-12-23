@@ -3,7 +3,7 @@
 // question. Ties go to the faster player (lower average answer time).
 import { AWARDS_BY_ID, MAX_AWARDS_SHOWN, type AwardStyle, type GameAward } from '../../../shared/awards';
 import type { PlayerCard } from '../../../shared/protocol';
-import { distanceOf, isBullseye, pickedKeys } from '../../../shared/questionTypes';
+import { distanceOf, isBullseye, isSolo, pickedKeys } from '../../../shared/questionTypes';
 import type { LiveGame, LivePlayer } from './engine';
 
 /** Answers in this last share of the time count for "Buzzer beater". */
@@ -46,7 +46,8 @@ interface Ctx {
 const playedCount = (g: LiveGame) => (g.questionIndex < 0 ? 0 : g.reveal ? g.questionIndex + 1 : g.questionIndex);
 
 const scoredQuestions = (g: LiveGame) =>
-  Array.from({ length: playedCount(g) }, (_, i) => i).filter((i) => (g.doc.questions[i]?.points ?? 0) > 0);
+  // Not the bomb's or the dart's either: one player at a time gets to answer those.
+  Array.from({ length: playedCount(g) }, (_, i) => i).filter((i) => (g.doc.questions[i]?.points ?? 0) > 0 && !isSolo(g.doc.questions[i]));
 
 function statsOf(g: LiveGame, p: LivePlayer, rank: number, scored: number[]): Stats {
   // A rank recorded at a question's close means the player was in the game for it.

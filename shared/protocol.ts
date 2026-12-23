@@ -2,11 +2,12 @@
 // here first. Bump PROTOCOL_VERSION whenever an event's shape changes, so a
 // stale browser tab (open across a deploy) is told to reload instead of
 // sending messages the new server no longer understands.
+import type { SeatLights } from './controllers';
 import type { ShownAward } from './awards';
-import type { Answer, AnswerSummary, Solution } from './questionTypes';
+import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 export interface HelloRequest {
   protocol: number;
@@ -34,10 +35,25 @@ export interface LeaderboardEntry {
   rank: number;
   /** Rank before the last scored question (null before the second question), for ▲/▼ movement. */
   prevRank: number | null;
-  /** Points won on the last scored question. */
+  /** Points won on the last scored question (a quiz with games: during the last game). */
   gained: number;
+  /** Between games: what the points of the next one are worth for this player, in % (null: no position bonus). */
+  nextPct: number | null;
   /** Consecutive correct answers (🔥 from STREAK_FLAME). */
   streak: number;
+}
+
+/** The game being played, in a quiz split into games (shared/games.ts). */
+export interface GameInfo {
+  title: string;
+  /** 0-based, among the quiz's games. */
+  index: number;
+  count: number;
+  /** The question's place within the game, 0-based. */
+  question: number;
+  questions: number;
+  /** A game played letter by letter: how each one went. Null for the others. */
+  letters: { letter: string; state: 'right' | 'missed' | 'now' | 'todo' }[] | null;
 }
 
 /** How long players have to place their bet on a wager question. */
@@ -90,6 +106,12 @@ export interface PublicGameState {
   answeredCount: number;
   questionIndex: number;
   questionCount: number;
+  /** Null in a quiz without games, and outside questions and leaderboards. */
+  game: GameInfo | null;
+  /** The game that comes after this screen (lobby and leaderboard): its title. */
+  nextGame: string | null;
+  /** Scores are kept secret until the current game ends. */
+  scoresHidden: boolean;
   question: PublicQuestion | null;
   introEndsAt: number | null;
   /** Length of the intro (reading time), for the countdown bar. */
@@ -100,6 +122,10 @@ export interface PublicGameState {
   playSeed: string | null;
   /** Buzz in: whose turn it is (the question's clock is stopped meanwhile: `closesAt` is null). */
   buzz: BuzzInfo | null;
+  /** Pass the bomb: who holds it (how long the fuse has left is never sent). */
+  bomb: BombInfo | null;
+  /** Poisonous dart: the step being played, the bet and who's in it. */
+  dart: DartInfo | null;
   reveal: RevealInfo | null;
   leaderboard: LeaderboardEntry[] | null;
   /** Whether players may send emoji reactions right now (host setting + phase). */
@@ -123,8 +149,50 @@ export interface BuzzInfo {
   endsAt: number | null;
   /** When they buzzed (server ms): the question's clock stopped then… */
   at: number;
-  /** …with this much time left on it (ms). */
-  left: number;
+  /** …with this much time left on it (ms); null when there's no time limit. */
+  left: number | null;
+}
+
+/** A player as the screens name them (Pass the bomb, Poisonous dart). */
+export interface PlayerTag {
+  playerId: string;
+  name: string;
+  /** A controller seat's number, or null for a phone. */
+  seat: number | null;
+}
+
+/**
+ * How a bomb question ended: a right answer (the bomb moves on), a wrong one
+ * (the fuse gets shorter), it went off, or the host skipped the question.
+ */
+export type BombOutcome = 'passed' | 'wrong' | 'boom' | 'skipped';
+
+export interface BombInfo {
+  holder: PlayerTag;
+  /** Null until the question ends. */
+  outcome: BombOutcome | null;
+  /** Who gets it next, once passed (null when no question is left for them). */
+  next: PlayerTag | null;
+}
+
+/**
+ * How a dart question ended: whoever got it was right (they win the stake) or
+ * wrong (the bidder does), nobody bet, or the host cancelled it.
+ */
+export type DartOutcome = 'right' | 'wrong' | 'nobody' | 'skipped';
+
+export interface DartInfo {
+  step: DartStep;
+  /** The highest bet, and whose it is (the bidder, once the betting is over). */
+  top: number;
+  bidder: PlayerTag | null;
+  /** While picking: who can get it, in button order (▲ ◆ ● ■, then the big one). */
+  targets: PlayerTag[];
+  /** Who has to answer. */
+  target: PlayerTag | null;
+  /** The bidder ran out of time: the target was drawn. */
+  random: boolean;
+  outcome: DartOutcome | null;
 }
 
 export interface QuestionResult {
@@ -149,6 +217,7 @@ export interface PlayerSelf {
    */
   questionIndex: number;
   name: string;
+  /** While `scoresHidden`: the score and rank when the current game began. */
   score: number;
   rank: number;
   streak: number;
@@ -190,6 +259,15 @@ export interface HostPlayer {
   fraction: number | null;
 }
 
+/** A phone standing in for a seat's controller (`host:phone`). */
+export interface SeatPhone {
+  seat: number;
+  /** What the phone shows to take the seat: only in the QR code, never in a player's view. */
+  key: string;
+  /** Its page is open and connected. */
+  on: boolean;
+}
+
 /** The host's control view: public state plus players, live tallies and answers. */
 export interface HostGameState extends PublicGameState {
   quizId: number;
@@ -200,10 +278,14 @@ export interface HostGameState extends PublicGameState {
   solution: Solution | null;
   /** The picture under an image cover before the reveal (host only, for peeking: never render it on a shared screen). */
   peekImage: string | null;
+  /** A question the host reads out, before the reveal (host only: never render it on a shared screen). */
+  readPrompt: string | null;
   /** Player cap for this game. */
   maxPlayers: number;
   /** Host switch for emoji reactions (on by default). */
   reactionsOn: boolean;
+  /** Phones standing in for controllers. */
+  phones: SeatPhone[];
   /** In the lobby: questions controller seats can't answer (they must be skipped before a game with seats starts). */
   buttonless: { question: number; type: string; prompt: string }[] | null;
 }
@@ -265,7 +347,7 @@ export interface ClientToServerEvents {
    * Screens send the phase and question they showed; if the game has moved on since (betting or a question
    * closed by itself), the press is ignored with `wrong_phase` instead of skipping a step.
    */
-  'host:next': (req: { phase?: GamePhase; questionIndex?: number }, cb: (res: Ack) => void) => void;
+  'host:next': (req: { phase?: GamePhase; questionIndex?: number; step?: DartStep | null }, cb: (res: Ack) => void) => void;
   'host:pause': (req: { paused: boolean }) => void;
   'host:lock': (req: { locked: boolean }) => void;
   'host:kick': (req: { playerId: string }) => void;
@@ -279,9 +361,21 @@ export interface ClientToServerEvents {
   /** A controller seat buzzes (Buzz in), from the presenter page that owns it. */
   'host:seatBuzz': (req: { seat: number; questionIndex: number }, cb: (res: Ack) => void) => void;
   /** Buzz in, judged: the spoken answer of the player whose turn it is was right or wrong. */
+  /** At a reveal: leave out the rest of this game's questions and go to its scores. */
+  'host:finishGame': (req: { questionIndex: number }, cb: (res: Ack) => void) => void;
   'host:judge': (req: { questionIndex: number; right: boolean }, cb: (res: Ack) => void) => void;
   'host:seatAnswer': (req: { seat: number; questionIndex: number; answer: unknown }, cb: (res: Ack) => void) => void;
   'host:seatBet': (req: { seat: number; questionIndex: number; share: number }, cb: (res: Ack) => void) => void;
+  /** Let a phone stand in for this seat's controller (a new key each time; it comes in `HostGameState.phones`), or stop it. */
+  'host:phone': (req: { seat: number; on: boolean }, cb: (res: Ack) => void) => void;
+  /** From the presenter page to a seat's phone: its buttons' lights (null: nobody is listening), and a buzz (ms). */
+  'host:phoneShow': (req: { seat: number; lights?: SeatLights | null; buzz?: number }) => void;
+
+  // A phone standing in for a controller: a set of buttons for the presenter page, not a player.
+  'pad:join': (req: { pin: string; seat: number; key: string }, cb: (res: Ack) => void) => void;
+  /** 0 = the big button, 1–4 = the small ones. */
+  'pad:press': (req: { button: number }) => void;
+
   /** Lobby only: leave these questions out of this game (e.g. the ones seats can't answer). */
   'host:skip': (req: { questions: number[] }, cb: (res: Ack) => void) => void;
 }
@@ -293,6 +387,12 @@ export interface ServerToClientEvents {
   'host:state': (s: HostGameState) => void;
   /** Everyone's reactions, batched (≤ 2 per second, volatile). */
   'game:reactions': (b: ReactionBatch) => void;
+  /** To the presenter page: a button pressed on a seat's phone. */
+  'host:padPress': (e: { seat: number; button: number }) => void;
+  /** To a phone standing in for a controller: what to light (null: the big screen isn't there), a buzz. */
+  'pad:show': (e: { lights?: SeatLights | null; buzz?: number }) => void;
+  /** This phone isn't the seat's controller any more (another took over, the host stopped it, the game is gone). */
+  'pad:gone': () => void;
   /** Server-initiated ping; the ack round trip measures latency for fair timing. */
   'srv:ping': (cb: () => void) => void;
   /** The server is about to restart (a deploy): keep the page open, it reconnects by itself. */

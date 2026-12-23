@@ -8,6 +8,7 @@ import { useT } from '../i18n';
 import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
+import { BombBanner, DartBanner } from '../live/partyTypes';
 import { AwardCard, AwardList, PersonalCard } from '../live/Awards';
 import { ReactionBar, ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerScreen } from '../live/Wager';
@@ -107,7 +108,7 @@ export function Play() {
         <span>
           <b>{me.name}</b>
         </span>
-        <span className="play-score">{t('n_points', { n: me.score })}</span>
+        <span className="play-score">{game.scoresHidden && '🙈 '}{t('n_points', { n: me.score })}</span>
         <button className="link" onClick={leave}>
           {t('leave')}
         </button>
@@ -141,8 +142,8 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
     case 'intro':
       return (
         <section className="card center">
-          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} clock={game} />}
-          <p className="muted">{t('live_get_ready')}</p>
+          {q && <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} game={game.game} clock={game} />}
+          {game.bomb && q ? <BombBanner bomb={game.bomb} points={q.points} me={me.playerId} /> : <p className="muted">{t('live_get_ready')}</p>}
           {game.wager && <WagerBadge w={game.wager} me={me} />}
           {me.comeback && <p className="comeback">💪 {t('live_comeback_on')}</p>}
           {game.introEndsAt && <Countdown endsAt={game.introEndsAt} totalMs={game.readMs} pausedAt={game.pausedAt} />}
@@ -153,7 +154,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       return q ? <AnswerScreen game={game} me={me} /> : null;
 
     case 'reveal':
-      return <RevealScreen game={game} me={me} />;
+      return game.dart ? <DartReveal game={game} me={me} /> : game.bomb ? <BombReveal game={game} me={me} /> : <RevealScreen game={game} me={me} />;
 
     case 'leaderboard':
       return (
@@ -163,6 +164,7 @@ function PlayerPhase({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
           <p>{t('n_points', { n: me.score })}</p>
           {me.ahead && <p className="muted">{t('live_behind', { gap: me.ahead.gap, name: me.ahead.name })}</p>}
           {game.leaderboard && <Leaderboard entries={game.leaderboard.slice(0, 5)} highlight={me.playerId} animate />}
+          {game.nextGame && <p className="next-game">{t('game_up_next', { game: game.nextGame })}</p>}
         </section>
       );
 
@@ -256,13 +258,56 @@ function AnswerScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
 
   return (
     <section className="card answer-screen">
-      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} image={headerShowsImage(q)} clock={clock} />
+      <QuestionHeader q={q} index={game.questionIndex} count={game.questionCount} game={game.game} image={headerShowsImage(q)} clock={clock} />
       <QuestionCountdown g={game} />
       {me.comeback && <p className="comeback center">💪 {t('live_comeback_on')}</p>}
       {game.wager && <WagerBadge w={game.wager} me={me} />}
       {/* Keyed by question so a half-made answer never carries over. */}
       <AnswerInput key={game.questionIndex} q={q} order={order} disabled={sending || game.paused} send={send} live={{ ...livePlay(game), me: me.playerId, buzzIn }} />
       {error && <p className="field-error center">{t(`live_err_${error}`)}</p>}
+    </section>
+  );
+}
+
+/** The bomb's reveal: where it goes, for everyone (only one of them answered). */
+function BombReveal({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+  const t = useT();
+  const b = game.bomb!;
+  const q = game.question!;
+  const boom = b.outcome === 'boom' && b.holder.playerId === me.playerId;
+  const mine = b.next?.playerId === me.playerId;
+  useEffect(() => {
+    if (boom) navigator.vibrate?.(600);
+    else if (mine) navigator.vibrate?.([80, 60, 80]);
+  }, [game.questionIndex]);
+  return (
+    <section className="card center">
+      <BombBanner bomb={b} points={q.points} me={me.playerId} />
+      {game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={null} />}
+      {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
+      {game.scoresHidden && <p className="muted">🙈 {t('game_scores_hidden')}</p>}
+    </section>
+  );
+}
+
+/** The dart's reveal: who won the bet, for everyone. */
+function DartReveal({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
+  const t = useT();
+  const d = game.dart!;
+  const mine = d.target?.playerId === me.playerId || d.bidder?.playerId === me.playerId;
+  // What it did to my score (a bet is settled apart from the points).
+  const r = mine ? me.lastResult : null;
+  const change = r ? r.points + (r.wager?.delta ?? 0) : 0;
+  useEffect(() => {
+    if (mine) navigator.vibrate?.(change > 0 ? 80 : [30, 50, 30, 50, 30]);
+  }, [game.questionIndex]);
+  return (
+    <section className="card center">
+      <DartBanner dart={d} me={me.playerId} />
+      {change !== 0 && <p className={`big-number ${change < 0 ? 'lost' : ''}`}>{change > 0 ? `+${change}` : `−${-change}`}</p>}
+      {game.reveal && <MyResult q={game.question!} solution={game.reveal.solution} summary={game.reveal.summary} answer={null} />}
+      {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
+      {game.scoresHidden && <p className="muted">🙈 {t('game_scores_hidden')}</p>}
     </section>
   );
 }
@@ -301,7 +346,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       {q && showsCorrect(q) && <p className="hint">{t('live_correct_was')}</p>}
       {q && game.reveal && <MyResult q={q} solution={game.reveal.solution} summary={game.reveal.summary} answer={me.questionIndex === game.questionIndex ? me.myAnswer : null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
-      <p className="muted">{t('n_points', { n: me.score })}</p>
+      <p className="muted">{game.scoresHidden ? `🙈 ${t('game_scores_hidden')}` : t('n_points', { n: me.score })}</p>
     </section>
   );
 }

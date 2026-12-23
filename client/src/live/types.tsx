@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { type CSSProperties, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { CATCH_START_MS } from '../../../shared/catchGame';
 import type { RevealClock } from '../../../shared/reveal';
 import { ownsImage, type Answer, type CatchAnswer, type AnswerSummary, type NumberSummary, type Point, type PublicOption, type PublicQuestion, type QuestionType, type Solution } from '../../../shared/questionTypes';
@@ -8,8 +8,8 @@ import { ChoiceTile, choicesOf, type Choice } from './components';
 import { PinCanvas, type Ring } from './Pin';
 import { CatchField, type CatchClock } from './Catch';
 import { serverNow } from '../socket';
-import type { BuzzInfo } from '../../../shared/protocol';
-import { buzzUi, cashoutUi, clockUi, echoUi, oddUi } from './partyTypes';
+import type { BombInfo, BuzzInfo, DartInfo } from '../../../shared/protocol';
+import { bombUi, buzzUi, cashoutUi, clockUi, dartUi, echoUi, oddUi, priceUi } from './partyTypes';
 
 // The live half of the question-type registry: what each type looks like on
 // the player's phone and on the shared screens (presenter, host, report).
@@ -31,6 +31,12 @@ export interface LivePlay {
   pausedAt?: number | null;
   /** Buzz in: whose turn it is. */
   buzz?: BuzzInfo | null;
+  /** Pass the bomb: who holds it, and how the question ended. */
+  bomb?: BombInfo | null;
+  /** Poisonous dart: the step, the bet and who's in it. */
+  dart?: DartInfo | null;
+  /** How many have answered, of how many players. */
+  locks?: { n: number; total: number };
   /** Phone: the player's own id (is the turn mine?). */
   me?: string | null;
   /** Phone: ask for the turn. */
@@ -114,7 +120,7 @@ export function ChoiceBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Boa
     );
   }
   return (
-    <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && choices.length > 4 ? 'many' : ''}`}>
+    <div className={`tiles ${choices.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && choices.length > 4 ? 'many' : ''}`} style={{ '--n': choices.length } as CSSProperties}>
       {choices.map((c) => (
         <ChoiceTile
           key={c.key}
@@ -470,7 +476,7 @@ function OrderBoard({ q, reveal, peek, variant }: Parameters<TypeUi['Board']>[0]
     return (
       <div className={`order-board board-${variant}`}>
         <p className="hint">↕ {t('live_order_board')}</p>
-        <div className={`tiles ${items.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && items.length > 4 ? 'many' : ''}`}>
+        <div className={`tiles ${items.some((c) => c.image) ? 'has-images' : ''} ${variant === 'present' && items.length > 4 ? 'many' : ''}`} style={{ '--n': items.length } as CSSProperties}>
           {items.map((c) => (
             <ChoiceTile key={c.key} choice={c} badge={right ? right.indexOf(c.key) + 1 : undefined} />
           ))}
@@ -913,6 +919,9 @@ export const TYPE_UIS: Record<QuestionType, TypeUi> = {
   odd: oddUi,
   echo: echoUi,
   buzz: buzzUi,
+  price: priceUi,
+  bomb: bombUi,
+  dart: dartUi,
 };
 
 const ui = (q: PublicQuestion) => TYPE_UIS[q.type as QuestionType] ?? TYPE_UIS.single;

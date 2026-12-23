@@ -2,7 +2,7 @@ import type { GameReport, GameSummary, PlayerReport, QuestionReport } from '../.
 import type { GameAward } from '../../../shared/awards';
 import { describeAnswer, isWager, solutionOf, summarizeAnswers, toPublicQuestion, type AnswerLabels } from '../../../shared/questionTypes';
 import type { QuizDoc } from '../../../shared/schemas/quiz';
-import { rankings, type LiveGame } from '../live/engine';
+import { positions, rankings, type LiveGame } from '../live/engine';
 import type { DB } from './index';
 
 /** Questions that reached the reveal: the current one only counts once it was revealed. */
@@ -36,8 +36,10 @@ export function saveResults(db: DB, g: LiveGame): number {
     const wager = db.prepare(
       'INSERT INTO game_wagers (game_id, question_index, player_key, share, amount, delta) VALUES (?, ?, ?, ?, ?, ?)',
     );
-    rankings(g).forEach((p, i) => {
-      player.run(gameId, p.id, p.name, p.score, i + 1, p.correctCount);
+    const ranked = rankings(g);
+    const at = positions(g, ranked);
+    ranked.forEach((p) => {
+      player.run(gameId, p.id, p.name, p.score, at.get(p.id), p.correctCount);
       for (const [qi, a] of p.answers) {
         if (qi < played) answer.run(gameId, qi, p.id, JSON.stringify(a.answer), a.fraction, a.points, a.responseMs);
       }

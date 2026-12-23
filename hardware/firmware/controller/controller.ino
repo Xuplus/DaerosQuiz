@@ -537,7 +537,7 @@ void goToSleep(const char* why) {
 }
 
 // ---------------------------------------------------------------- USB debug
-// Over the C3's own USB serial (§8): info, pair, forget, sleep.
+// Over the C3's own USB serial (§8): info, pins, pair, forget, sleep.
 
 void printInfo() {
   char mac[18] = "-";
@@ -549,9 +549,18 @@ void printInfo() {
                 names[(int)mode], seat, mac, channel, batteryMv, (unsigned long)pressCount);
 }
 
+/** What every button pin reads right now, to check the wiring: 1 = up, 0 = joined to ground (pressed). */
+void printPins() {
+  Serial.printf("# pins: big(%u)=%d", PIN_BIG, digitalRead(PIN_BIG));
+  for (uint8_t i = 0; i < SMALL_BUTTONS; i++) Serial.printf(" %u(%u)=%d", i + 1, PIN_SMALL[i], digitalRead(PIN_SMALL[i]));
+  Serial.println();
+}
+
 void serialCommand(char* line, uint32_t now) {
   if (!strcmp(line, "info")) {
     printInfo();
+  } else if (!strcmp(line, "pins")) {
+    printPins();
   } else if (!strcmp(line, "pair")) {
     startPairing(now);
   } else if (!strcmp(line, "forget")) {
@@ -561,7 +570,7 @@ void serialCommand(char* line, uint32_t now) {
   } else if (!strcmp(line, "sleep")) {
     goToSleep("asked over USB");
   } else if (*line) {
-    Serial.println("# commands: info, pair, forget, sleep");
+    Serial.println("# commands: info, pins, pair, forget, sleep");
   }
 }
 

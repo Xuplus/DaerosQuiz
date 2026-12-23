@@ -1,7 +1,8 @@
 import type { Socket } from 'socket.io';
+import { z } from 'zod';
 import { cleanName, isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
 import { adminOnlyFeatures, restrictedIn } from '../../../shared/features';
-import { playIssues } from '../../../shared/questionTypes';
+import { PAD_BUTTONS, playIssues } from '../../../shared/questionTypes';
 import type { DB } from '../db';
 import { canSee, type QuizzesRepo } from '../db/quizzes';
 import type { SettingsRepo } from '../db/settings';
@@ -9,11 +10,18 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, buzzIn, findByClientId, judge, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
+import { MAX_PLAYERS, buzzIn, findByClientId, finishGame, judge, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
 type S = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+const lightSchema = z.object({ rgb: z.string().regex(/^[0-9a-f]{6}$/).nullable(), effect: z.enum(['solid', 'blink', 'pulse', 'flash']) });
+const phoneShowSchema = z.object({
+  seat: z.number(),
+  lights: z.object({ big: lightSchema, small: z.array(lightSchema).length(PAD_BUTTONS) }).nullable().optional(),
+  buzz: z.number().int().min(0).max(2000).optional(),
+});
 
 /** Real client IP: Caddy (on loopback) puts it in X-Forwarded-For. */
 function clientIp(socket: S): string {
@@ -122,6 +130,8 @@ export function registerLiveSockets(
     socket.on('host:next', (req, cb) =>
       withHostGame((g) => {
         if (req?.phase !== undefined && (req.phase !== g.phase || req.questionIndex !== g.questionIndex)) return cb?.({ ok: false, error: 'wrong_phase' });
+        // The dart's steps are all one phase: a late tap mustn't skip one.
+        if (g.dart && req?.phase === 'open' && req.step !== g.dart.step) return cb?.({ ok: false, error: 'wrong_phase' });
         cb?.(manager.mutate(g, (now) => next(g, now)));
       }, cb),
     );
@@ -212,11 +222,34 @@ export function registerLiveSockets(
         cb?.(manager.mutate(g, (now) => buzzIn(g, p.id, req.questionIndex, now)));
       }, cb),
     );
+    socket.on('host:phone', (req, cb) =>
+      withHostGame((g) => {
+        if (!isSeat(req?.seat) || typeof req.on !== 'boolean') return cb?.({ ok: false, error: 'bad_request' });
+        manager.setPhone(g, req.seat, req.on);
+        cb?.({ ok: true });
+      }, cb),
+    );
+    socket.on('host:phoneShow', (req) =>
+      withHostGame((g) => {
+        const show = phoneShowSchema.safeParse(req);
+        if (!show.success || !isSeat(show.data.seat)) return;
+        // Whoever draws the seats answers for them.
+        manager.setSeatOwner(g, socket.id);
+        const { seat, ...rest } = show.data;
+        manager.showPhone(g, seat, rest);
+      }),
+    );
     socket.on('host:judge', (req, cb) =>
       withHostGame((g) => {
         if (typeof req?.questionIndex !== 'number' || typeof req.right !== 'boolean') return cb?.({ ok: false, error: 'bad_request' });
         // A turn ending is urgent: every player's own view goes out with it.
         cb?.(manager.mutate(g, (now) => judge(g, req.questionIndex, req.right, now)));
+      }, cb),
+    );
+    socket.on('host:finishGame', (req, cb) =>
+      withHostGame((g) => {
+        if (typeof req?.questionIndex !== 'number') return cb?.({ ok: false, error: 'bad_request' });
+        cb?.(manager.mutate(g, (now) => finishGame(g, req.questionIndex, now)));
       }, cb),
     );
     socket.on('host:skip', (req, cb) =>
@@ -232,6 +265,29 @@ export function registerLiveSockets(
         manager.endGame(g);
       }),
     );
+
+    // ------------------------------- phones standing in for controllers
+
+    socket.on('pad:join', (req, cb) => {
+      if (typeof cb !== 'function') return;
+      const { pin, seat, key } = req ?? {};
+      if (typeof pin !== 'string' || !isPin(pin) || !isSeat(seat) || typeof key !== 'string') return cb({ ok: false, error: 'bad_request' });
+      const ip = clientIp(socket);
+      if (wrongPinsByIp.isLimited(ip)) return cb({ ok: false, error: 'rate_limited' });
+      const g = manager.get(pin);
+      if (!g) {
+        wrongPinsByIp.take(ip);
+        return cb({ ok: false, error: 'game_not_found' });
+      }
+      if (!manager.joinPhone(g, seat, key, socket.id)) return cb({ ok: false, error: 'forbidden' });
+      socket.data.pad = { pin, seat };
+      cb({ ok: true });
+    });
+    socket.on('pad:press', (req) => {
+      const g = socket.data.pad && manager.get(socket.data.pad.pin);
+      const b = req?.button;
+      if (g && Number.isInteger(b) && b >= 0 && b <= PAD_BUTTONS) manager.pressPhone(g, socket.id, b);
+    });
 
     // -------------------------------------------------------------- players
 
@@ -317,6 +373,8 @@ export function registerLiveSockets(
     });
 
     socket.on('disconnect', () => {
+      const padGame = socket.data.pad && manager.get(socket.data.pad.pin);
+      if (padGame) manager.leavePhone(padGame, socket.id);
       const hosted = socket.data.hostPin ? manager.get(socket.data.hostPin) : undefined;
       if (hosted && manager.isSeatOwner(hosted, socket.id)) manager.dropSeatOwner(hosted);
       const g = playerGame();

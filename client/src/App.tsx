@@ -13,6 +13,7 @@ import { AdminSettings } from './pages/admin/Settings';
 import { AdminUsers } from './pages/admin/Users';
 import { Editor } from './pages/Editor';
 import { HostLive } from './pages/HostLive';
+import { Pad } from './pages/Pad';
 import { Play } from './pages/Play';
 import { Present } from './pages/Present';
 import { Privacy } from './pages/Privacy';
@@ -27,7 +28,7 @@ import { socket } from './socket';
 type Conn = 'connecting' | 'ok' | 'offline' | 'restarting' | 'stale';
 
 /** Live-game pages hold no unsaved work, so a new version can just reload them. */
-const AUTO_RELOAD = /^\/(play|host\/live\/|host\/present\/)/;
+const AUTO_RELOAD = /^\/(play|pad\/|host\/live\/|host\/present\/)/;
 const RELOAD_KEY = 'daerosquiz.autoReloadAt';
 
 // Client routes live under the game's base path, e.g. /daerosquiz/login.
@@ -58,6 +59,7 @@ export function App() {
               <Route path="/edit/:id" element={<RequireUser><Editor /></RequireUser>} />
               <Route path="/host/live/:pin" element={<RequireUser><HostLive /></RequireUser>} />
               <Route path="/host/present/:pin" element={<RequireUser><Present /></RequireUser>} />
+              <Route path="/pad/:pin/:seat" element={<Pad />} />
               <Route path="/play" element={<Play />} />
               <Route path="/reports" element={<RequireUser><Reports /></RequireUser>} />
               <Route path="/reports/:id" element={<RequireUser><Report /></RequireUser>} />
@@ -200,8 +202,8 @@ function Shell({ children }: { children: ReactNode }) {
       {children}
     </CrashGuard>
   );
-  // The presenter view is the whole screen: no header or footer.
-  if (path.startsWith('/host/present/')) {
+  // The presenter view, and a phone standing in for a controller, are the whole screen: no header or footer.
+  if (/^\/(host\/present|pad)\//.test(path)) {
     return (
       <div className="app bare">
         {staleBanner}

@@ -110,10 +110,24 @@ export const sfx = {
     note(220, t, 0.35, { type: 'square', gain: 0.1 });
     note(330, t, 0.35, { type: 'square', gain: 0.06 });
   }),
+  /** Someone locked in a number (The price is right): the same whoever it was. */
+  lock: () => play((t) => {
+    note(1174.66, t, 0.07, { type: 'square', gain: 0.09 });
+    note(1760, t + 0.07, 0.22, { type: 'square', gain: 0.08 });
+  }),
   /** A buzzed answer was wrong: the question goes on. */
   wrong: () => play((t) => {
     note(311.13, t, 0.18, { type: 'sawtooth', gain: 0.07 });
     note(233.08, t + 0.16, 0.3, { type: 'sawtooth', gain: 0.07 });
+  }),
+  /** The bomb's fuse: the same tick all along (it says nothing about the time left). */
+  fuse: (tock: boolean) => play((t) => note(tock ? 740 : 880, t, 0.04, { type: 'square', gain: 0.05 })),
+  /** The bomb moves on to another team. */
+  pass: () => play((t) => [523.25, 659.25, 880].forEach((f, i) => note(f, t + i * 0.07, 0.12, { type: 'square', gain: 0.07 }))),
+  /** The bomb goes off. */
+  boom: () => play((t) => {
+    [110, 73.42, 55, 41.2].forEach((f, i) => note(f, t + i * 0.05, 1.3 - i * 0.1, { type: 'sawtooth', gain: 0.2 }));
+    [92.5, 61.74, 46.25].forEach((f, i) => note(f, t + 0.03 + i * 0.09, 1, { type: 'square', gain: 0.12 }));
   }),
   /** Winner revealed on the podium. */
   fanfare: () => play((t) => {

@@ -108,8 +108,8 @@ test('the question type: issues, settling, grading, summary', () => {
 });
 
 test('it is a preview: admins-only until released', () => {
-  assert.deepEqual(adminOnlyFeatures({}), ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz']);
-  assert.deepEqual(adminOnlyFeatures({ 'type.catch': 'everyone' }), ['type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz']);
+  assert.deepEqual(adminOnlyFeatures({}), ['type.catch', 'type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart']);
+  assert.deepEqual(adminOnlyFeatures({ 'type.catch': 'everyone' }), ['type.clock', 'type.cashout', 'type.odd', 'type.echo', 'type.buzz', 'type.price', 'type.bomb', 'type.dart']);
 });
 
 function liveGame(): LiveGame {

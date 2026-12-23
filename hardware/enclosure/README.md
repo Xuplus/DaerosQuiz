@@ -55,7 +55,8 @@ the button in the middle and at each edge.
 | Resistors: 2 × 220 kΩ, 10 kΩ, 220 Ω | ¼ W. The 220 Ω is for the LED: anything from 100 to 330 Ω works |
 | Capacitor, 100 nF ceramic | steadies the battery reading |
 | 4 × M3 × 12 countersunk screws | they cut their own thread |
-| Thin stranded wire, heat-shrink tube, glue, double-sided foam tape | |
+| Thin stranded wire: 28 AWG (0.08 mm²) with silicone insulation, several colours | about 2–3 m per controller. Silicone doesn't melt back from the iron, and stays soft in the tight spots |
+| Heat-shrink tube, glue, double-sided foam tape | |
 
 **Use 3 AAs, not 4.** Four fresh alkalines give about 6.4 V, too much for the
 board. Expect very roughly 15–20 hours of play from alkalines. Rechargeable
@@ -122,20 +123,24 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
    ![The front of the deck](render/deck_top.jpg)
 4. **LED, back side:** solder the 220 Ω resistor to the long leg, then a wire to the
    resistor. Cover the bare leg with heat-shrink tube.
-5. **Deck, back side:** stick down the ESP32 (USB towards the batteries) and the
-   stripboard (foam tape, so its copper touches nothing). Solder the rest of the
-   wires. Be quick at the switches, because PLA softens, and leave the wires
+5. **ESP32, on the table:** solder its ten wires now, one per pin, a bit longer than
+   needed. No pin headers: they don't fit. Push each wire in from the side with the
+   parts, solder it underneath, and cut the end short (there's 3 mm of room). Check
+   with a multimeter that no two neighbours are joined.
+6. **Deck, back side:** stick the ESP32 on its pad (USB towards the batteries) and the
+   stripboard next to it, both with foam tape: it comes off if a board dies, glue
+   doesn't. Solder the other ends of the wires. Be quick at the switches, because PLA softens, and leave the wires
    there a little slack.
-6. **Batteries:** glue the holder to its two pads, open side out, over the wires.
-7. **Power switch:** pass its two wires through the hole in the case from inside, solder
+7. **Batteries:** glue the holder to its two pads, open side out, over the wires.
+8. **Power switch:** pass its two wires through the hole in the case from inside, solder
    them to the switch, and leave it hanging outside for now.
-8. **Test it now:** at switch-on the LED lights up for half a second, then blinks. Then try every button.
-9. Lay the case face down on a towel, drop in the five **buttons** (each shape in
+9. **Test it now:** at switch-on the LED lights up for half a second, then blinks. Then try every button.
+10. Lay the case face down on a towel, drop in the five **buttons** (each shape in
    its place), then the deck, guiding the LED into its hole. Click the power
    switch in from outside.
 
    ![Ready for the back plate](render/inside.jpg)
-10. Screw the **back** on, not too tight. The battery **door** slides in from the bottom
+11. Screw the **back** on, not too tight. The battery **door** slides in from the bottom
     until it clicks.
 
 ## What the LED says

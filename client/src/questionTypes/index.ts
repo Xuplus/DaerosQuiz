@@ -1,6 +1,6 @@
 import { CATCH_TIME } from '../../../shared/catchGame';
 import { ECHO_TIME } from '../../../shared/echoGame';
-import { MAX_ITEMS, MAX_PAIRS, MIN_ITEMS, MIN_PAIRS, type MatchPair, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
+import { DART_TOP, MAX_ITEMS, MAX_PAIRS, MIN_ITEMS, MIN_PAIRS, NUMBER_LIMIT, PRICE_DECIMALS, type MatchPair, type OrderItem, type Option, type Question, type QuestionType } from '../../../shared/questionTypes';
 
 // Client half of the question-type registry: how to create a fresh question
 // and how to convert between types when the host switches the type picker.
@@ -19,12 +19,21 @@ const baseOf = (q?: Question) => ({
   timeLimitSec: q?.timeLimitSec ?? 20,
   points: q?.points ?? 1000,
   speedBonus: q?.speedBonus ?? true,
+  speedSteps: q?.speedSteps,
+  game: q?.game,
   explanation: q?.explanation ?? '',
   wager: q?.wager ?? false,
   hint: q?.hint ?? '',
   reveal: q?.reveal ?? null,
   cover: q?.cover ?? null,
 });
+
+/** A counter maximum with room above the answer: 1, 2 or 5 and zeros, at least 2.5 times it. */
+export function priceMax(answer: number): number {
+  if (answer <= 0) return 0;
+  const ten = 10 ** Math.floor(Math.log10(answer * 2.5));
+  return Math.min(NUMBER_LIMIT, ten * ([1, 2, 5, 10].find((k) => k * ten >= answer * 2.5) ?? 10));
+}
 
 export function newQuestion(type: QuestionType = 'single'): Question {
   return convertQuestion({ ...baseOf(), type: 'single', options: [blankOption(), blankOption(), blankOption(), blankOption()] }, type, {
@@ -81,6 +90,7 @@ export function convertQuestion(
     return { ...base, timeLimitSec: Math.max(base.timeLimitSec, 20), type: 'clock', targetSec: 10, shownSec: 3, marginSec: 3 };
   }
   if (to === 'cashout') return { ...base, type: 'cashout' };
+  if (to === 'price') return { ...base, type: 'price', answer: q.type === 'number' && q.answer !== null && q.answer > 0 ? q.answer : null, max: q.type === 'number' ? priceMax(q.answer ?? 0) : 0, decimals: q.type === 'number' ? Math.min(PRICE_DECIMALS, q.decimals) : 0, unit: q.type === 'number' ? q.unit : '' };
   if (to === 'echo') {
     const timeLimitSec = base.timeLimitSec >= ECHO_TIME.min && base.timeLimitSec <= ECHO_TIME.max ? base.timeLimitSec : 60;
     return { ...base, timeLimitSec, type: 'echo', goal: 6, speed: 'normal' };
@@ -107,18 +117,18 @@ export function convertQuestion(
           { ...blankOption(!q.answer), text: labels.falseLabel },
         ]
       : [blankOption(), blankOption(), blankOption(), blankOption()]);
-  if (to === 'single') {
-    // Single-select allows exactly one correct answer: keep the first.
+  if (to === 'single' || to === 'bomb' || to === 'dart') {
+    // Exactly one correct answer: keep the first.
     let seen = false;
-    return {
-      ...base,
-      type: 'single',
-      options: options.map((o) => {
-        const correct = o.correct && !seen;
-        if (o.correct) seen = true;
-        return { ...o, correct };
-      }),
-    };
+    const one = options.map((o) => {
+      const correct = o.correct && !seen;
+      if (o.correct) seen = true;
+      return { ...o, correct };
+    });
+    // The dart is worth what's bet on it.
+    if (to === 'dart') return { ...base, type: 'dart', options: one, points: DART_TOP, wager: false };
+    // No bets on the bomb: nobody knows who will answer.
+    return to === 'bomb' ? { ...base, type: 'bomb', options: one, wager: false } : { ...base, type: 'single', options: one };
   }
   if (to === 'odd') return { ...base, type: 'odd', options };
   if (to === 'buzz') {
@@ -139,6 +149,6 @@ export function cloneQuestion(q: Question): Question {
   return copy;
 }
 
-export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣', clock: '⏱', cashout: '💰', odd: '🦄', echo: '🔁', buzz: '🔔' };
+export const TYPE_ICON: Record<QuestionType, string> = { true_false: '◐', single: '◉', multi: '☑', number: '#', order: '↕', match: '⇄', pin: '📍', catch: '🪣', clock: '⏱', cashout: '💰', odd: '🦄', echo: '🔁', buzz: '🔔', price: '🏷', bomb: '💣', dart: '🎯' };
 /** Tile colour/shape per option position (colour also carries meaning for colour-blind players via the shape). */
 export const OPTION_SHAPES = ['▲', '◆', '●', '■', '★', '⬢'];
