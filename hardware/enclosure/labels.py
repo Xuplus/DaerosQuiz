@@ -141,7 +141,7 @@ def exploded():
     s.label("r", "led", "Status LED", "5 mm, any colour. Looks out through a hole in the case")
     s.label("l", "deck", "Deck", "3D-printed plate that everything is mounted on")
     s.label("r", "esp32", "ESP32-C3 board", "the brain and the radio")
-    s.label("r", "helper", "Stripboard", "a small board with the diode and resistors")
+    s.label("r", "diode", "Diode 1N5817", "in the wire from the power switch")
     s.label("l", "holder", "3×AA battery holder", "glued under the deck, open side to the back")
     s.label("l", "cells", "3 AA batteries", "3 × 1.5 V = 4.5 V")
     s.label("r", "back", "Back plate", "3D-printed")
@@ -177,14 +177,14 @@ def under():
             q = lambda t: (a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n)
             s.d.line([q(k), q(k + 1)], fill=(40, 50, 70), width=4)
     s.label("l", "rocker", "Power switch")
-    s.label("l", "power switch to stripboard@35", "Switched +", "power switch to stripboard", "red")
-    s.label("l", "helper", "Stripboard", "see its own picture")
+    s.label("l", "power switch to diode@35", "Switched +", "power switch to the diode", "red")
+    s.label("l", "diode", "Diode 1N5817", "stripe towards the ESP32")
     s.label("l", "battery + to power switch@5", "Battery +", "holder's red wire to the power switch", "red")
-    s.label("l", "battery - to stripboard@10", "Battery −", "holder's black wire to the stripboard", "black")
+    s.label("l", "battery - to ESP32 G@10", "Battery −", "holder's black wire to pin G", "black")
     s.label("l", "diamond button@15", "◆ to pin 4", "", "white")
-    s.label("l", "ground to diamond@50", "Ground", "one wire from the stripboard to ◆, ■, ●, ▲, the big button and the LED", "black")
+    s.label("l", "ground, ESP32 G to diamond@60", "Ground", "one wire from pin G to ◆, ■, ●, ▲, the big button and the LED", "black")
     s.label("l", "hc01", "Battery holder goes here", "glued on the two square pads")
-    s.label("l", "big button@40", "Big button to stripboard", "row 5, joined to pin 1", "pink")
+    s.label("l", "big button@75", "Big button to pin 1", "", "pink")
     s.label("r", "esp32", "ESP32-C3 board", "USB end towards the batteries")
     s.label("r", "led", "Status LED", "its legs, from the other side")
     s.label("r", "res +", "Resistor, 220 Ω", "on the LED's long leg")
@@ -198,20 +198,20 @@ def under():
 
 
 def boards():
-    s = Sheet("boards", "The boards, close up", "From the back. Pin names are the ones printed on the ESP32 board", 400, 420)
+    s = Sheet("boards", "The electronics, close up", "From the back. Pin names are the ones printed on the ESP32 board", 400, 420)
     f = font(24, True)
     for k in s.marks:
         if k.startswith("pin "):
             x, y = s.at(k)
             left = x < s.at("usb")[0]
             s.d.text((x + 25 if left else x - 25, y), k[4:], font=f, fill=(255, 255, 255), anchor="lm" if left else "rm")
-    s.label("l", "pin 0", "0: battery level", "stripboard row 9", "grey")
-    s.label("l", "pin 1", "1: big button", "stripboard row 5", "pink")
+    s.label("l", "pin 0", "0: not used")
+    s.label("l", "pin 1", "1: big button", "", "pink")
     s.label("l", "pin 3", "3: button ▲", "", "yellow")
     s.label("l", "pin 4", "4: button ◆", "", "white")
-    s.label("l", "pin 3.3", "3.3", "stripboard row 2", "cyan")
-    s.label("l", "pin G", "G: ground", "stripboard row 6", "black")
-    s.label("l", "pin 5V", "5V", "stripboard row 4", "orange")
+    s.label("l", "pin G", "G: ground", "two wires: battery − and the buttons", "black")
+    s.label("l", "pin 5V", "5V", "from the diode", "orange")
+    s.label("l", "diode", "Diode 1N5817", "stripe towards the ESP32")
     s.label("r", "pin 10", "10: LED", "", "blue")
     s.label("r", "leg -", "LED's short leg", "ground, no resistor", "black")
     s.label("r", "res +", "220 Ω", "red red brown, on the LED's long leg")
@@ -221,46 +221,10 @@ def boards():
     s.finish("boards")
 
 
-def stripboard():
-    s = Sheet("stripboard", "The stripboard", "From the back. Each row is one copper strip: everything in a row is connected", 520, 620)
-    f = font(26, True)
-    holes = {(1, 7): "red", (2, 7): "cyan", (4, 7): "orange", (5, 6): "pink", (5, 7): "pink", (6, 5): "black", (6, 6): "black", (6, 7): "black", (9, 7): "grey"}
-    for (r, c), col in holes.items():
-        x, y = s.at(f"wire {r} {c}")
-        s.d.ellipse([x - 25, y - 25, x + 25, y + 25], fill=WIRE[col], outline=(255, 255, 255), width=4)
-
-    def numbers():
-        for r in range(1, 10):
-            x, y = s.at(f"row {r}")
-            s.d.ellipse([x - 106, y - 22, x - 62, y + 22], fill=(255, 255, 255))
-            s.d.text((x - 84, y), str(r), font=f, fill=INK, anchor="mm")
-
-    rows = {
-        1: [("red", "from the power switch")], 2: [("cyan", "ESP32 pin 3.3")], 4: [("orange", "ESP32 pin 5V")], 5: [("pink", "big button"), ("pink", "ESP32 pin 1")],
-        6: [("black", "buttons and LED"), ("black", "ESP32 pin G"), ("black", "battery −")], 9: [("grey", "ESP32 pin 0")],
-    }
-    x = s.w - s.right - 170
-    for r, ws in rows.items():
-        y = s.at(f"row {r}")[1]
-        tx = x
-        for i, (col, t) in enumerate(ws):
-            s.d.rounded_rectangle([tx, y - 10, tx + 24, y + 10], 6, fill=WIRE[col])
-            s.d.text((tx + 32, y), t, font=font(24), fill=INK, anchor="lm")
-            tx += 32 + s.d.textlength(t, font=font(24)) + 24
-    for r in (3, 7, 8):
-        s.d.text((x, s.at(f"row {r}")[1]), "not used", font=font(24), fill=(130, 136, 148), anchor="lm")
-    s.label("l", "diode", "Diode 1N5817", "white band at row 4")
-    s.label("l", "r1", "220 kΩ", "red red yellow, rows 1 and 9")
-    s.label("l", "r2", "220 kΩ", "red red yellow, rows 6 and 9")
-    s.label("l", "c1", "100 nF capacitor", "rows 6 and 9, either way round")
-    s.label("l", "r9", "10 kΩ", "brown black orange, rows 2 and 5")
-    s.finish("stripboard", numbers)
-
-
 def inside():
     s = Sheet("inside", "Ready for the back plate", "Everything in place, seen from the back", 400, 420, (330, 0, 1290, 1300))
     s.label("l", "rocker", "Power switch")
-    s.label("l", "helper", "Stripboard")
+    s.label("l", "diode", "Diode 1N5817")
     s.label("l", "holder", "Battery holder")
     s.label("r", "cells", "3 AA batteries", "the middle one is turned round; follow the marks in yours")
     s.label("r", "esp32", "ESP32-C3 board")
@@ -270,4 +234,4 @@ def inside():
 
 
 if __name__ == "__main__":
-    exploded(), top(), under(), boards(), stripboard(), inside()
+    exploded(), top(), under(), boards(), inside()

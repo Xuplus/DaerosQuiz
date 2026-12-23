@@ -54,21 +54,18 @@ The parts to buy, the wiring and how to build it, with pictures:
 | BAT | **3 × AA**, alkaline or rechargeable, in an open holder | 4.5 V (3.6 V rechargeable) |
 | SW6 | KCD11 mini rocker switch | the power switch |
 | D1 | **1N5817** Schottky diode | stops USB 5 V reaching the batteries when the C3 board is plugged in to flash |
-| R1, R2 | 220 kΩ | battery voltage divider |
 | R3 | 220 Ω | LED (anything from 100 to 330 Ω works) |
-| R9 | 10 kΩ | external pull-up on the big button (it's the wake-up pin) |
-| C1 | 100 nF | on the ADC pin |
 
 ### 2.2 Pin assignment (ESP32-C3)
 
 | GPIO | Use | Why this pin |
 |---|---|---|
-| **1** | Big button (to GND, external 10 kΩ pull-up R9) | GPIO 0–5 are the only ones that can **wake the C3 from deep sleep** |
+| **1** | Big button (to GND, internal pull-up, which stays on in deep sleep) | GPIO 0–5 are the only ones that can **wake the C3 from deep sleep** |
 | **3** | Button 1 — ▲ (to GND, internal pull-up) | |
 | **4** | Button 2 — ◆ | |
 | **5** | Button 3 — ● | |
 | **6** | Button 4 — ■ | |
-| **0** | Battery voltage (ADC1_CH0, via divider R1/R2) | ADC1 works while the radio is on (ADC2 doesn't) |
+| 0 | not connected. Battery voltage, if you add the optional divider (§2.3) | ADC1 works while the radio is on (ADC2 doesn't) |
 | **10** | Status LED (via R3) | PWM |
 | 2, 8, 9 | **don't use** | strapping pins (boot mode). On the SuperMini, GPIO 8 is the blue on-board LED and GPIO 9 is the BOOT button |
 | 7, 20, 21 | spare | |
@@ -83,8 +80,6 @@ The parts to buy, the wiring and how to build it, with pictures:
  3 × AA − ─────────────────────────► GND
 
  VBAT_SW ──►|── D1 (1N5817) ──► C3 board "5V" pin      (its regulator makes 3.3 V)
- VBAT_SW ──► R1 220k ──┬── R2 220k ── GND
-                       └── GPIO0 (+ C1 100 nF to GND)
 ```
 
 - **Down to 3.3 V:** D1 drops ~0.3 V and the regulator a little more, so at 3.3 V
@@ -92,9 +87,13 @@ The parts to buy, the wiring and how to build it, with pictures:
   3.5 V and switches off below 3.3 V (§3.4, §3.5).
 - **Why D1 matters:** without it, plugging USB into the C3 board while the
   switch is on puts 5 V straight onto the batteries.
-- **Battery reading:** VBAT = 2 × the reading on GPIO 0. Use
-  `analogReadMilliVolts()`, which is calibrated. The divider draws ~10 µA,
-  and only while the switch is on.
+- **No battery reading:** to keep the build simple, nothing measures the
+  batteries. There's no low-battery warning, and the controller doesn't switch
+  itself off when they run out: fine for alkalines, but rechargeables should be
+  switched off after playing.
+- **Optional battery reading:** VBAT_SW → 220 kΩ → GPIO 0 → 220 kΩ → GND, with
+  100 nF from GPIO 0 to GND, and `BATTERY_SENSE = true` in `controller.ino`.
+  VBAT = 2 × `analogReadMilliVolts()`. It draws ~10 µA while the switch is on.
 
 ### 2.4 Status LED
 
@@ -199,7 +198,7 @@ The parts to buy, the wiring and how to build it, with pictures:
 | Pairing mode | fast blink (100 ms on, 100 ms off) |
 | Just paired | `flash` |
 | Connected, nothing set yet | solid |
-| Low battery (< 3.5 V) | two short blinks every 30 s, with a dark gap around them |
+| Low battery (< 3.5 V; only with the optional battery reading) | two short blinks every 30 s, with a dark gap around them |
 | Going to sleep | fades out over 0.5 s |
 
 ### 3.5 Sleep
@@ -208,7 +207,7 @@ The parts to buy, the wiring and how to build it, with pictures:
   - when the master sends `SLEEP`;
   - after **15 min** with no button press and no `LIGHTS` command;
   - after **2 min** without finding a master;
-  - when the battery is below **3.3 V** (1.1 V per AA) for 10 s: after 3 slow
+  - only with the optional battery reading: when the battery is below **3.3 V** (1.1 V per AA) for 10 s: after 3 slow
     flashes. Below that the chip gets less than the ~3 V it needs and would
     restart at random.
 - **Plugged into a computer's USB**, it doesn't go to sleep by itself (only when
@@ -459,7 +458,8 @@ before involving the web app.
 6. **Sleep:** the LED is dark (the board's own power light may stay on). Big
    button → connected and lit in < 1.5 s.
 7. **Battery:** from fresh AAs, a demo loop (lights changing every 2 s, a
-   press every 2 s) runs ≥ 10 h. The low-battery double-blink appears before it
+   press every 2 s) runs ≥ 10 h. With the
+   optional battery reading, the low-battery double-blink appears before it
    shuts itself down.
 8. **Safety:** with the switch on, plug USB into the C3 board and check that
    the battery's voltage doesn't rise to 5 V (D1 in place).

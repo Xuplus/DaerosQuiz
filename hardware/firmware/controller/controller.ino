@@ -17,12 +17,12 @@
 
 using namespace dq;
 
-constexpr uint16_t FW_VERSION = 120;  // 1.2.0
+constexpr uint16_t FW_VERSION = 130;  // 1.3.0
 
 // ---- Pins (§2.2) ----
 constexpr uint8_t PIN_BIG = 1;  // external 10k pull-up too; wakes from deep sleep
 constexpr uint8_t PIN_SMALL[SMALL_BUTTONS] = {3, 4, 5, 6};
-constexpr uint8_t PIN_BATTERY = 0;  // ADC1_CH0, ½ divider
+constexpr uint8_t PIN_BATTERY = 0;  // ADC1_CH0, ½ divider; only with BATTERY_SENSE
 constexpr uint8_t PIN_LED = 10;  // through a resistor to the long leg; the short one goes to GND
 
 // ---- Timing (§3) ----
@@ -42,6 +42,9 @@ constexpr uint8_t SEND_RETRIES = 5;
 constexpr uint32_t SEND_TIMEOUT_MS = 30;
 
 // ---- Battery (§3.4, §3.5) ----
+// The build has nothing wired to PIN_BATTERY (left loose or joined to ground, either is fine).
+// true: the optional divider (§2.3) is there, so warn when low and switch off when empty.
+constexpr bool BATTERY_SENSE = false;
 constexpr uint16_t USB_POWERED_BELOW_MV = 2500;  // no battery: don't act on it
 // 3 AAs, alkaline or rechargeable. Below EMPTY (1.1 V each), the diode and the
 // regulator leave the chip less than the ~3 V it needs.
@@ -499,6 +502,7 @@ void selfTest() {
 // ---------------------------------------------------------------- battery
 
 void readBattery(uint32_t now) {
+  if (!BATTERY_SENSE) return;  // batteryMv stays 0: no reading
   if (now - lastBatteryAt < 1000 && lastBatteryAt) return;
   lastBatteryAt = now;
   const uint16_t mv = analogReadMilliVolts(PIN_BATTERY) * 2;

@@ -27,7 +27,6 @@ OUT = os.path.join(HERE, "render", "raw")
 UNDER = B.DECK_Z                  # the deck's underside
 LEG_Z = B.DECK_TOP - 3.3          # tips of the switches' legs
 PIN_Z = UNDER - B.C3_PAD - 1.0    # component side of the ESP32 board
-HELP_Z = UNDER - 2.0 - 1.6        # component side of the stripboard
 
 # ------------------------------------------------------------------ where things connect
 
@@ -38,14 +37,6 @@ C3_LEFT = ["5", "6", "7", "8", "9", "10", "20", "21"]
 def c3(pin):
     side, col = (1, C3_RIGHT) if pin in C3_RIGHT else (-1, C3_LEFT)
     return Vector((side * 7.62, B.C3_AT[1] + (col.index(pin) - 3.5) * 2.54, PIN_Z))
-
-
-ROW_NAMES = {1: "SWITCH", 2: "3.3", 4: "5V", 5: "1", 6: "GND", 9: "0"}
-
-
-def hole(row, col):
-    """A hole of the stripboard: row 1 is next to the power switch, column 7 next to the ESP32."""
-    return Vector((B.HELPER_AT[0] + 2.54 * (4 - col), B.HELPER_AT[1] + 2.54 * (5 - row), HELP_Z))
 
 
 SWITCHES = [B.BIG, *B.CELLS]
@@ -71,6 +62,9 @@ def led_leg(c, z):
 RES_Z = UNDER - 2.2
 RESISTORS = {c: (Vector((-26.5, y, RES_Z)), Vector((-17.5, y, RES_Z))) for c, y in (("+", 129.0),)}
 
+# The diode, in the wire from the power switch to 5V, inside heat-shrink tube: from the switch, to the board (its stripe).
+DIODE = (Vector((25.0, 117.5, 18.6)), Vector((18.6, 106.5, 18.6)))
+
 V = lambda *p: Vector(p)
 ROCKER_1 = V(B.ROCKER_AT[0], B.L - B.ROCKER_BODY[1] - 0.2, B.ROCKER_AT[1] + 3.4)
 ROCKER_2 = V(B.ROCKER_AT[0], B.L - B.ROCKER_BODY[1] - 0.2, B.ROCKER_AT[1] - 3.4)
@@ -81,16 +75,11 @@ RED, ORANGE, BLACK = "red", "orange", "black"
 WIRES = [
     # Power
     ("battery + to power switch", RED, [BATT_P, V(20.5, 68, 15.6), V(20.6, 78, 12.0), V(20.2, 92, 9.8), V(20.4, 110, 9.8), V(21.0, 122, 12.6), V(23.4, 127.5, 16.2), ROCKER_1]),
-    ("power switch to stripboard", RED, [ROCKER_2, V(24.0, 127, 10.0), V(23.6, 120, 11.5), V(23.0, 110, 15.5), V(22.4, 105.8, 18.2), hole(1, 7)]),
-    ("battery - to stripboard", BLACK, [BATT_N, V(13.0, 68, 15.8), V(15.4, 76, 14.8), V(20.4, 82.0, 14.8), V(23.2, 88.6, 15.6), hole(6, 7)]),
-    # The ESP32's pins on the stripboard
-    ("stripboard to ESP32 5V", ORANGE, [hole(4, 7), V(20.2, 98.6, 19.2), V(13.6, 108, 19.4), V(10.9, 118, 19.4), V(9.8, 121.8, 19.2), c3("5V")]),
-    ("stripboard to ESP32 G", BLACK, [hole(6, 6), V(21.8, 93.4, 17.4), V(16.2, 104, 17.0), V(12.2, 117, 17.4), V(10.4, 124.2, 18.6), c3("G")]),
-    ("stripboard to ESP32 3.3", "cyan", [hole(2, 7), V(19.6, 104.5, 19.2), V(14.6, 115, 19.3), V(12.6, 123, 19.2), V(10.4, 127.3, 19.0), c3("3.3")]),
-    ("stripboard to ESP32 1", "pink", [hole(5, 7), V(20.8, 96.6, 15.0), V(16.2, 106, 15.0), V(12.0, 122, 15.4), V(11.0, 133, 16.2), c3("1")]),
-    ("stripboard to ESP32 0", "grey", [hole(9, 7), V(20.9, 86.6, 17.4), V(20.0, 92, 15.2), V(18.0, 100, 13.4), V(13.6, 118, 13.4), V(10.6, 133.0, 13.4), V(10.2, 137.4, 14.0), V(10.0, 140.0, 16.6), c3("0")]),
+    ("power switch to diode", RED, [ROCKER_2, V(24.6, 127, 10.6), V(26.0, 121.5, 15.0), DIODE[0]]),
+    ("diode to ESP32 5V", ORANGE, [DIODE[1], V(16.0, 104.6, 18.6), V(12.6, 107.6, 18.8), V(10.6, 116, 19.0), V(9.8, 121.2, 19.2), c3("5V")]),
+    ("battery - to ESP32 G", BLACK, [BATT_N, V(12.4, 68, 15.8), V(10.6, 78, 14.4), V(10.2, 90, 13.0), V(11.0, 104, 12.6), V(12.0, 116, 13.4), V(11.4, 122.6, 16.0), c3("G")]),
     # Buttons
-    ("big button", "pink", [hole(5, 6), V(21.6, 96.8, 18.6), V(17.0, 99.4, 20.0), V(10.0, 104.6, 19.8), V(5.4, 108.6, 21.4), leg(0, True)]),
+    ("big button", "pink", [c3("1"), V(10.2, 136.2, 18.0), V(12.8, 129.6, 17.0), V(14.4, 121.0, 17.0), V(13.4, 112.6, 16.2), V(9.4, 108.6, 17.6), V(5.4, 108.2, 21.0), leg(0, True)]),
     ("triangle button", "yellow", [leg(1, True), V(-24.6, 68, 21.6), V(-26.0, 78, 21.2), V(-20.6, 93, 21.2), V(-8, 102.6, 21.0), V(5.0, 100.8, 22.2), V(13.6, 109, 22.5), V(13.8, 124, 22.2), V(11.8, 131.4, 20.8), V(10.0, 132.8, 19.4), c3("3")]),
     ("diamond button", "white", [leg(2, True), V(14.2, 69, 21.4), V(10.4, 77, 21.2), V(9.4, 92, 21.2), V(11.6, 104, 21.1), V(12.0, 119, 21.4), V(10.9, 128.4, 20.6), V(9.9, 130.1, 19.4), c3("4")]),
     ("circle button", "purple", [leg(3, True), V(-27.6, 36, 21.6), V(-28.4, 48, 21.2), V(-29.2, 64, 21.0), V(-29.0, 79, 19.4), V(-24.4, 96, 17.8), V(-16.0, 108, 17.6), V(-11.9, 117, 17.6), V(-10.0, 121.8, 18.4), c3("5")]),
@@ -98,7 +87,7 @@ WIRES = [
     # The status LED
     ("LED", "blue", [RESISTORS["+"][1], V(-14.4, 130.0, 21.4), V(-11.0, 133.6, 20.2), c3("10")]),
     # One ground wire for every button's other leg and the LED's short leg, from one to the next
-    ("ground to diamond", BLACK, [hole(6, 5), V(27.5, 90.0, 18.6), V(27.5, 81, 18.2), V(27.4, 72, 20.0), V(27.0, 62, 21.4), leg(2, False)]),
+    ("ground, ESP32 G to diamond", BLACK, [c3("G"), V(11.6, 124.4, 14.4), V(15.6, 118, 12.8), V(16.4, 108, 13.0), V(21.0, 97, 14.4), V(26.0, 86, 16.8), V(27.4, 72, 20.0), V(27.0, 62, 21.4), leg(2, False)]),
     ("ground diamond to square", BLACK, [leg(2, False), V(21.6, 48, 21.2), V(21.6, 32, 21.2), leg(4, False)]),
     ("ground square to circle", BLACK, [leg(4, False), V(13.0, 16.6, 21.4), V(-9.0, 16.6, 21.4), leg(3, False)]),
     ("ground circle to triangle", BLACK, [leg(3, False), V(-18.4, 32, 21.2), V(-18.4, 48, 21.2), leg(1, False)]),
@@ -108,7 +97,7 @@ WIRES = [
 
 COLOURS = {
     "red": (0.75, 0.02, 0.02), "orange": (1.0, 0.25, 0.0), "black": (0.012, 0.012, 0.014), "green": (0.02, 0.45, 0.08),
-    "cyan": (0.0, 0.5, 0.62), "pink": (0.95, 0.1, 0.4), "grey": (0.28, 0.3, 0.34), "yellow": (0.95, 0.62, 0.0),
+    "pink": (0.95, 0.1, 0.4), "yellow": (0.95, 0.62, 0.0),
     "blue": (0.02, 0.12, 0.75), "purple": (0.28, 0.03, 0.55), "brown": (0.22, 0.075, 0.02), "white": (0.8, 0.8, 0.8),
 }
 
@@ -247,45 +236,19 @@ def components():
         put("esp32", B.box(x + s * 2.6 - 1.5, x + s * 2.6 + 1.5, y - 4.3, y - 2.0, z - 2.4, z - 1), metal)
         put("esp32", B.cyl(0.75, x + s * 2.6, y - 3.15, z - 2.9, z - 2.4), black)
     put("esp32", B.box(x - 3.6, x + 3.6, y + 8.7, y + 10.5, z - 2.0, z - 1), mat("aerial", (0.8, 0.05, 0.03)))
-    used = ("5V", "G", "3.3", "4", "3", "1", "0", "5", "6", "10")
+    used = ("5V", "G", "4", "3", "1", "5", "6", "10")
     for p in C3_RIGHT + C3_LEFT:
         q = c3(p)
         put("esp32", B.cyl(0.95, q.x, q.y, z - 1.06, z + 0.02), gold)
         if p in used:
             put("joints", blob(q), tin)
 
-    # Stripboard: copper strips on the far side, components facing out
-    hx, hy = B.HELPER_AT
-    w, h = B.HELPER[0] / 2, B.HELPER[1] / 2
-    put("helper", B.box(hx - w, hx + w, hy - h, hy + h, HELP_Z, HELP_Z + 1.6), mat("board", (0.62, 0.42, 0.2), 0.7))
-    put("helper", B.box(hx - w + 1, hx + w - 1, hy - h + 1, hy + h - 1, HELP_Z + 1.65, UNDER - 0.02), mat("foam", (0.15, 0.15, 0.16), 0.9))
-    for r in range(1, 10):
-        a, b = hole(r, 1), hole(r, 7)
-        put("helper", B.box(b.x - 1.2, a.x + 1.2, a.y - 1.0, a.y + 1.0, HELP_Z + 1.6, HELP_Z + 1.65), mat("copper", (0.7, 0.28, 0.1), 0.35, 0.8))
-        for c in range(1, 8):
-            q = hole(r, c)
-            put("helper", B.cyl(0.5, q.x, q.y, HELP_Z - 0.03, HELP_Z), black)
-
-    def axial(name, r1, r2, col, body, size, bands=()):
-        a, b = hole(r1, col), hole(r2, col)
-        m, up, d = (a + b) / 2, Vector((0, 0, -1.6)), (b - a).normalized()
-        put(name, tube(smooth([a, a + up * 0.7, a + up + d * 0.8, m + up, b + up - d * 0.8, b + up * 0.7, b], 0.2), 0.28), metal)
-        put(name, rod(m + up - d * size[0] / 2, m + up + d * size[0] / 2, size[1]), body)
-        for t, c in bands:
-            q = m + up + d * t * size[0] / 2
-            put(name, rod(q - d * 0.28, q + d * 0.28, size[1] + 0.06), mat("band " + str(c), c))
-
-    tan = mat("resistor", (0.72, 0.5, 0.27))
-    R, O, Y, BR, BK, G = (0.7, 0.02, 0.02), (0.95, 0.25, 0.0), (0.95, 0.65, 0.0), (0.2, 0.07, 0.02), (0.01, 0.01, 0.01), (0.7, 0.5, 0.1)
-    axial("diode", 1, 4, 1, black, (4.8, 1.35), [(-0.0 + 0.62, (0.8, 0.8, 0.8))])
-    axial("r2", 6, 9, 1, tan, (5.6, 1.15), [(-0.7, R), (-0.35, R), (0.0, Y), (0.7, G)])
-    axial("r1", 1, 9, 2, tan, (5.6, 1.15), [(-0.7, R), (-0.35, R), (0.0, Y), (0.7, G)])
-    axial("r9", 2, 5, 4, tan, (5.6, 1.15), [(-0.7, BR), (-0.35, BK), (0.0, O), (0.7, G)])
-    a, b = hole(6, 3), hole(9, 3)
-    m = (a + b) / 2 + Vector((0, 0, -2.1))
-    put("c1", tube(smooth([a, a + Vector((0, 0, -0.8)), m + (a - m) * 0.3], 0.2), 0.25), metal)
-    put("c1", tube(smooth([b, b + Vector((0, 0, -0.8)), m + (b - m) * 0.3], 0.2), 0.25), metal)
-    put("c1", rod(m - Vector((1.0, 0, 0)), m + Vector((1.0, 0, 0)), 1.9), mat("ceramic", (0.75, 0.33, 0.05)))
+    # The diode: its stripe is at the board's end
+    a, b = DIODE
+    d, m = (b - a).normalized(), (a + b) / 2
+    put("diode", rod(a, b, 0.4), metal)
+    put("diode", rod(m - d * 2.6, m + d * 2.6, 1.35), black)
+    put("diode", rod(m + d * 1.3, m + d * 1.9, 1.41), mat("stripe", (0.8, 0.8, 0.8)))
 
     # Power switch
     rx, rz = B.ROCKER_AT
@@ -326,8 +289,6 @@ def components():
         path = smooth(pts)
         paths[name] = path
         put("wires", tube(path, 0.6, name), mat("wire " + colour, COLOURS[colour], 0.35))
-    for t in [hole(r, c) for r, c in ((1, 7), (2, 7), (4, 7), (5, 7), (5, 6), (6, 7), (6, 6), (6, 5), (9, 7))]:
-        put("joints", B.cyl(0.75, t.x, t.y, t.z - 0.4, t.z), tin)
     return paths
 
 
@@ -357,8 +318,6 @@ def check_wires(paths, solids):
             if min((p - path[0]).length, (p - path[-1]).length) < 4.0:
                 continue
             for part, tree in trees:
-                if part == "helper" and ("stripboard" in name or name in ("big button", "ground to diamond")):
-                    continue    # it ends there
                 _, _, _, dist = tree.find_nearest(p)
                 inside = sum(crossings(tree, p, d) % 2 for d in RAYS) >= 2
                 if inside or dist < 0.45:
@@ -370,14 +329,15 @@ def check_wires(paths, solids):
 def check_pairs(paths):
     """No two wires may go through each other (near a shared end they may)."""
     bad = []
-    things = {**paths, **{f"LED {c} resistor": smooth([a, (a + b) / 2, b]) for c, (a, b) in RESISTORS.items()}}
+    things = {**paths, **{f"LED {c} resistor": smooth([a, (a + b) / 2, b]) for c, (a, b) in RESISTORS.items()},
+              "the diode": smooth([DIODE[0], (DIODE[0] + DIODE[1]) / 2, DIODE[1]])}
     names = list(things)
     for i, m in enumerate(names):
         for n in names[i + 1:]:
             ends = [things[t][k] for t in (m, n) for k in (0, -1)]
             far = lambda pts: [p for p in pts if all((p - e).length > 4.0 for e in ends)]
             near = min((((p - q).length, p) for p in far(things[m]) for q in far(things[n])), key=lambda x: x[0], default=None)
-            need = 1.15 + (0.8 if "resistor" in m + n else 0)
+            need = 1.15 + (0.8 if "resistor" in m + n or "the diode" in (m, n) else 0)
             if near and near[0] < need:
                 p = near[1]
                 bad.append(f"{m} and {n} are {near[0]:.2f} mm apart at {p.x:.1f}, {p.y:.1f}, {p.z:.1f}")
@@ -396,7 +356,7 @@ def main():
     inlays = [B.make_inlay(k) for k in range(4)]
     paths = components()
 
-    solids = [case, deck, back, door] + [mocks[n] for n in ("batteries", "esp32", "helper", "rocker")]
+    solids = [case, deck, back, door] + [mocks[n] for n in ("batteries", "esp32", "rocker")]
     bad = check_wires(paths, solids) + check_pairs(paths)
     for b in bad:
         print("WIRE:", b)
@@ -454,9 +414,8 @@ def main():
         views[name] = {"size": size, "marks": pts}
 
     switches = [f"switch{i}" for i in range(5)]
-    small_parts = ["diode", "r1", "r2", "r9", "c1"]
-    board = ["esp32", "helper", *small_parts]
-    hx, hy = B.HELPER_AT
+    board = ["esp32", "diode"]
+    middle = (DIODE[0] + DIODE[1]) / 2
 
     # 1. Everything apart
     mv = {"buttons": (0, 0, 120), "case": (0, 0, 62), "back": (0, 0, -98), "door": (0, -42, -98), "screws": (0, 0, -125)}
@@ -469,7 +428,7 @@ def main():
         "big": ((-18, 100, B.TOP + 10), "buttons"), "small": ((-36, 26, B.TOP + 2), "buttons"), "case": ((-42, 20, 18), "case"),
         "rocker": ((B.ROCKER_AT[0] + 3, B.L + 1, 12), "rocker"), "switch": ((SWITCHES[3][0] - 2, SWITCHES[3][1] - 2, B.DECK_TOP + 3), "switch3"),
         "led": ((B.LED[0] + 3, B.LED[1], B.DECK_TOP + 1), "led"),
-        "deck": ((-39, 14, B.DECK_Z + 1), "deck"), "esp32": ((8, 124, PIN_Z), "esp32"), "helper": ((38.5, hy, HELP_Z + 1), "helper"),
+        "deck": ((-39, 14, B.DECK_Z + 1), "deck"), "esp32": ((8, 124, PIN_Z), "esp32"), "diode": (middle, "diode"),
         "holder": ((-24, 12, 12), "holder"), "cells": ((-15, 9, 10), "cells"),
         "back": ((-42, 60, 1.5), "back"), "door": ((-20, 2, 2.5), "door"), "screws": ((B.BOSS[1][0], B.BOSS[1][1], 6), "screws"),
     }, mv)
@@ -481,7 +440,7 @@ def main():
     shot("top", ["deck", "led", "resistors", *switches, "wires", "joints"], (0, -0.0001, 1), (0, 1, 0), (0, 75, 0), 96, (1200, 1920), tops)
 
     # 3. Underside: all the wires. The battery holder is left out, so they can be seen.
-    under = {"rocker": ((B.ROCKER_AT[0], 140, 10), "x"), "esp32": ((0, 134, 15), "x"), "helper": ((36, 88, HELP_Z), "x"), "led": (led_leg("-", UNDER - 1.2), "x"),
+    under = {"rocker": ((B.ROCKER_AT[0], 140, 10), "x"), "esp32": ((0, 134, 15), "x"), "diode": (middle, "x"), "led": (led_leg("-", UNDER - 1.2), "x"),
              **{f"res {c}": ((a + b) / 2, "x") for c, (a, b) in RESISTORS.items()},
              "batt+": ((20.5, 68, 15), "x"), "batt-": ((13, 68, 15), "x"), "holder": ((-22, 30, 20), "x")}
     under.update({f"switch{i}": (leg(i, True), "x") for i in range(5)})
@@ -499,18 +458,11 @@ def main():
     close.update({"usb": ((0, 121, 16), "x"), "rocker1": (ROCKER_1, "x"), "rocker2": (ROCKER_2, "x")})
     close.update({f"leg {c}": (led_leg(c, UNDER - 1.2), "x") for c in LED_LEGS})
     close.update({f"res {c}": ((a + b) / 2, "x") for c, (a, b) in RESISTORS.items()})
-    close.update({f"row {r}": (hole(r, 1) + Vector((1.1, 0, 0)), "x") for r in range(1, 10)})
+    close["diode"] = (middle, "x")
     shot("boards", everything, (0, -0.0001, -1), (0, 1, 0), (2, 111, 0), 84, (1600, 1440), close)
 
-    # 5. The little stripboard by itself
-    helper = {f"row {r}": (hole(r, 1), "x") for r in range(1, 10)}
-    helper.update({f"wire {r} {c}": (hole(r, c), "x") for r in range(1, 10) for c in (5, 6, 7)})
-    mid = lambda a, b, c: (hole(a, c) + hole(b, c)) / 2 - Vector((0, 0, 2))
-    helper.update({"diode": (mid(1, 4, 1), "x"), "r2": (mid(6, 9, 1), "x"), "r1": (mid(1, 9, 2), "x"), "c1": (mid(6, 9, 3), "x"), "r9": (mid(2, 5, 4), "x")})
-    shot("stripboard", ["helper", *small_parts], (0, -0.0001, -1), (0, 1, 0), (hx, hy, 0), 28, (1100, 1150), helper)
-
-    # 6. Finished, with the batteries in, before the back goes on
-    inside = {"holder": ((-23, 63, 6), "x"), "cells": ((0, 40, 4), "x"), "esp32": ((2, 138, 16), "x"), "helper": ((36, 92, 18), "x"), "rocker": ((24, 140, 8), "x"),
+    # 5. Finished, with the batteries in, before the back goes on
+    inside = {"holder": ((-23, 63, 6), "x"), "cells": ((0, 40, 4), "x"), "esp32": ((2, 138, 16), "x"), "diode": (middle, "x"), "rocker": ((24, 140, 8), "x"),
               "case": ((-41, 100, 3), "x"), "post": ((B.BOSS[2][0], B.BOSS[2][1], 3), "x"), "foot": ((-30, 112, 3.1), "x")}
     shot("inside", ["case", "holder", "cells", "buttons", *everything], (-0.35, -0.55, -1), (0, 1, 0), (0, 76, 12), 190, (1600, 1300), inside)
 

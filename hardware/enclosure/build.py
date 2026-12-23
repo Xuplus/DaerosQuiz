@@ -41,7 +41,6 @@ LED_GAP = 0.4          # hole in the case, wider than the dome by this
 
 HOLDER = (48.0, 58.0, 15.0)     # open 3xAA holder, cells side by side (w, l, h)
 C3 = (18.0, 22.5, 5.0)          # ESP32-C3 SuperMini
-HELPER = (17.78, 22.86, 6.0)    # stripboard with the diode and resistors: 7 x 9 holes
 ROCKER_HOLE = (8.7, 13.7)       # KCD11 snap-in rocker switch (w, h of the hole)
 ROCKER_BODY = (8.5, 20.0, 13.5)  # …the part behind the wall (w, depth, h)
 
@@ -93,7 +92,6 @@ HOLDER_Z = DECK_Z - 5.0 - HOLDER[2]
 DOOR_Y = 68.0
 C3_AT = (0.0, 131.5)
 C3_PAD = 3.0
-HELPER_AT = (30.0, 94.77)
 ROCKER_AT = (24.0, 13.5)           # x, z in the top wall
 
 BIG_LEGS = [(-30, 112), (30, 112), (-14.7, 138), (14.7, 138), (-15.5, 86.3), (15.5, 86.3)]
@@ -437,8 +435,6 @@ def mocks():
     out.append(("batteries", box(-h[0] / 2, h[0] / 2, HOLDER_Y, HOLDER_Y + h[1], HOLDER_Z, HOLDER_Z + h[2])))
     z = DECK_Z - C3_PAD
     out.append(("esp32", box(-C3[0] / 2, C3[0] / 2, C3_AT[1] - C3[1] / 2, C3_AT[1] + C3[1] / 2, z - C3[2], z)))
-    hx, hy = HELPER_AT
-    out.append(("helper", box(hx - HELPER[0] / 2, hx + HELPER[0] / 2, hy - HELPER[1] / 2, hy + HELPER[1] / 2, DECK_Z - HELPER[2] - 1, DECK_Z - 0.05)))
     led = cyl(LED_RIM / 2, *LED, DECK_TOP, DECK_TOP + 1.0)
     add(led, cyl(LED_D / 2, *LED, DECK_TOP + 0.9, DECK_TOP + LED_H))
     out.append(("led", led))

@@ -97,7 +97,7 @@ checks them against the pins in `controller.ino`.)
 | 1 | big button, left legs |
 | 10 | 220 Ω resistor (100–330), then the LED's long leg |
 | G | the buttons' right legs, the LED's short leg |
-| 0 | G: no battery reading. Left loose, it could look like an empty battery |
+| 0 | G in the picture. From firmware 130 it isn't used and can stay unconnected; before that, left loose, it could look like an empty battery |
 
 - **The switches go over the groove**, the only way their legs fit: the legs facing
   each other over it are joined inside. One that always reads as pressed is turned
@@ -142,8 +142,10 @@ that shows without being pressed is wired wrong.
 
 ## Notes
 
-- The C3's battery reading is ignored below 2.5 V (it's on USB with no
-  battery), and sent as `0`, which the web app shows as "no reading".
+- The controllers don't measure their batteries: they send `0`, which the web
+  app takes as "no reading". With the optional divider (CONTROLLERS.md §2.3), set
+  `BATTERY_SENSE` in `controller.ino`; below 2.5 V the reading is then ignored
+  (it's on USB with no battery).
 - **Testing a bare board:** plugged into a computer, a controller doesn't go to
   sleep by itself and ignores the battery reading, so it works with nothing
   wired to it. Joining pin 1, 3, 4, 5 or 6 to G with a wire is a button press.

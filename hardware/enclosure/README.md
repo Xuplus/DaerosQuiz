@@ -50,10 +50,8 @@ the button in the middle and at each edge.
 | Open 3×AA holder with wires, cells side by side | about 58 × 48 × 15 mm |
 | 5 mm LED, any colour | the status light. An ordinary one with two legs |
 | Mini rocker switch, KCD11 (10 × 15 mm) | the power switch; snaps into the case |
-| Stripboard (copper strips), 9 strips × 7 holes | 23 × 18 mm, cut from a bigger piece |
-| Schottky diode, 1N5817 (the kind with wires) | between the batteries and the board |
-| Resistors: 2 × 220 kΩ, 10 kΩ, 220 Ω | ¼ W. The 220 Ω is for the LED: anything from 100 to 330 Ω works |
-| Capacitor, 100 nF ceramic | steadies the battery reading |
+| Schottky diode, 1N5817 (the kind with wires) | in the wire from the power switch to the board |
+| Resistor, 220 Ω, ¼ W | for the LED. Anything from 100 to 330 Ω works |
 | 4 × M3 × 12 countersunk screws | they cut their own thread |
 | Thin stranded wire: 28 AWG (0.08 mm²) with silicone insulation, several colours | about 2–3 m per controller. Silicone doesn't melt back from the iron, and stays soft in the tight spots |
 | Heat-shrink tube, glue, double-sided foam tape | |
@@ -72,25 +70,21 @@ The pins are the ones in [`../CONTROLLERS.md`](../CONTROLLERS.md) §2.2. To look
 open `assembly.blend`.
 
 ![All the wires, seen from the back](render/wiring.jpg)
-![The boards, close up](render/boards.jpg)
+![The electronics, close up](render/boards.jpg)
 
 | Colour | From | To |
 |---|---|---|
 | red | battery holder + | power switch |
-| red | power switch, other leg | stripboard row 1 |
-| black | battery holder − | stripboard row 6 |
-| orange | stripboard row 4 | ESP32 **5V** |
-| black | stripboard row 6 | ESP32 **G** |
-| cyan | stripboard row 2 | ESP32 **3.3** |
-| pink | stripboard row 5 | ESP32 **1** |
-| pink | stripboard row 5 | big button |
-| grey | stripboard row 9 | ESP32 **0** |
+| red | power switch, other leg | diode, the end without the stripe |
+| orange | diode, the end with the stripe | ESP32 **5V** |
+| black | battery holder − | ESP32 **G** |
+| pink | big button | ESP32 **1** |
 | yellow | button ▲ | ESP32 **3** |
 | white | button ◆ | ESP32 **4** |
 | purple | button ● | ESP32 **5** |
 | brown | button ■ | ESP32 **6** |
 | blue | LED's long leg, through 220 Ω | ESP32 **10** |
-| black | stripboard row 6 | ◆, then ■, ●, ▲, the big button and the LED's short leg |
+| black | ESP32 **G** | ◆, then ■, ●, ▲, the big button and the LED's short leg |
 
 - **The ESP32's pins:** go by the names printed on the board. Most pinout drawings
   online show its underside, with left and right swapped.
@@ -98,23 +92,22 @@ open `assembly.blend`.
   way round it just stays dark, and nothing breaks.
 - **Switches:** the legs are joined in pairs inside. Two legs that are diagonal from
   each other always work.
-- **The diode stays:** without it, plugging the board into USB would push 5 V into the
-  batteries. Still, switch the controller off before plugging it in.
+- **The diode:** its stripe goes towards the ESP32. The wrong way round, the controller
+  doesn't turn on, and nothing breaks. Don't leave it out: plugging the board into USB
+  would push 5 V into the batteries. Still, switch the controller off before plugging it in.
+- **Pin G gets two wires:** twist their bare ends together, then put them through the hole.
 - **Switch it off after playing.** It goes to sleep by itself, but many of these boards
   have a small power light that stays on and slowly empties the batteries.
-- **Battery limits** (in the firmware): low at 3.5 V, off at 3.3 V, for all three together.
-
-### The stripboard
-
-![Where each part goes](render/stripboard.jpg)
-
-It's seen from the side with the parts; the copper is behind, and no strip needs
-cutting. Check with a multimeter that neighbouring rows aren't touching.
+- **No battery warning:** nothing measures the batteries, so when they run out it just stops
+  or restarts. With rechargeables this matters more: draining them completely damages them.
+- **Used an earlier firmware?** Before 130, pin **0** has to be joined to **G**. That does no
+  harm later either.
 
 ## Assembly
 
 1. **Flash the ESP32** first. Its USB port is inside once the case is closed.
-2. **Stripboard:** solder the diode, the 220 kΩ and 10 kΩ resistors and the capacitor.
+2. **Diode:** slip a piece of heat-shrink tube over the orange wire, solder the wire to
+   the diode's striped end and a red one to the other end, then cover it all with the tube.
 3. **Deck, front side:** push the five switches in flat. A drop of glue holds each
    one. Keep glue out of the gaps: the tongue under each switch has to bend.
    Then stand the LED in its slot in the corner, its long leg nearest you, with a
@@ -123,18 +116,19 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
    ![The front of the deck](render/deck_top.jpg)
 4. **LED, back side:** solder the 220 Ω resistor to the long leg, then a wire to the
    resistor. Cover the bare leg with heat-shrink tube.
-5. **ESP32, on the table:** solder its ten wires now, one per pin, a bit longer than
+5. **ESP32, on the table:** solder its nine wires now (two on G, one on each of 5V, 1, 3, 4, 5, 6 and 10), a bit longer than
    needed. No pin headers: they don't fit. Push each wire in from the side with the
    parts, solder it underneath, and cut the end short (there's 3 mm of room). Check
-   with a multimeter that no two neighbours are joined.
-6. **Deck, back side:** stick the ESP32 on its pad (USB towards the batteries) and the
-   stripboard next to it, both with foam tape: it comes off if a board dies, glue
-   doesn't. Solder the other ends of the wires. Be quick at the switches, because PLA softens, and leave the wires
+   with a multimeter that no two neighbours are joined, above all 5V and G.
+6. **Deck, back side:** stick the ESP32 on its pad (USB towards the batteries) with foam
+   tape: it comes off if the board dies, glue doesn't. Solder the other ends of the wires. Be quick at the switches, because PLA softens, and leave the wires
    there a little slack.
 7. **Batteries:** glue the holder to its two pads, open side out, over the wires.
 8. **Power switch:** pass its two wires through the hole in the case from inside, solder
    them to the switch, and leave it hanging outside for now.
-9. **Test it now:** at switch-on the LED lights up for half a second, then blinks. Then try every button.
+9. **Test it now:** at switch-on the LED lights up for half a second, then blinks. Then try
+   every button. Also leave the USB receiver unplugged for 2 minutes: the LED goes dark
+   (asleep), and the big button should wake it.
 10. Lay the case face down on a towel, drop in the five **buttons** (each shape in
    its place), then the deck, guiding the LED into its hole. Click the power
    switch in from outside.
@@ -156,7 +150,6 @@ cutting. Check with a multimeter that neighbouring rows aren't touching.
 | breathing | press the big button (to join, send, buzz…) |
 | slower blinking (2 a second) | your turn (Buzz in) |
 | three flashes | answer received. Also when the right answer is shown: look at the TV for who was right |
-| goes dark, two short blinks, every 30 s | the batteries are running low |
 
 ## How the buttons work
 
