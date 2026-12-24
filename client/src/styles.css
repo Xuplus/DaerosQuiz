@@ -1000,6 +1000,16 @@ button.echo-button:disabled { cursor: default; }
 .lb-next { min-width: 3.4em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
 .lb-next.up { color: var(--ok); }
 .lb-next.down { color: var(--danger); }
+/* Points won with a position bonus: "+200 ×1.2 = 240". */
+.won { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.won-pct { display: inline-block; padding: 0.05em 0.35em; border-radius: 0.35em; border: 2px solid currentColor; font-size: 0.75em; font-weight: 800; vertical-align: 0.1em; }
+.won-pct.up { color: var(--ok); }
+.won-pct.down { color: var(--danger); }
+.big-number .won { white-space: normal; }
+.won-total { white-space: nowrap; }
+.big-number .won-pct { font-size: 0.45em; vertical-align: 0.4em; }
+.big-number .won-total { font-size: 0.6em; }
+.dart-won { font-size: 1.2em; font-weight: 800; }
 .letters { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 0; margin: 0 0 8px; }
 .letters li { min-width: 1.7em; padding: 0.15em 0.3em; text-align: center; font-weight: 700; border-radius: 6px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
 .letters .letter-right { background: #2f9e5b; border-color: #2f9e5b; color: #fff; }

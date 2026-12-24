@@ -276,6 +276,8 @@ export interface AnswerEntry<A> {
   answer: A;
   fraction: number;
   responseMs: number;
+  /** What points are worth for this player, in % (live games with a position bonus). */
+  pct?: number;
 }
 
 /** Labels a type may need to put an answer into words (CSV exports). */

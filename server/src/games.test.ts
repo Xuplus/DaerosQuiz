@@ -463,6 +463,12 @@ test('the dart: the multiplier applies to either win, never to the loss', () => 
     ok(submitAnswer(g, ids[0], 1, { to: ids[1] }, 2000));
     ok(submitAnswer(g, ids[1], 1, { pick: right ? 'a' : 'b' }, 3000));
     assert.deepEqual(ids.map((id) => score(g, id)), right ? [400, 500 + 2 * pct[1]] : [600 + 2 * pct[0], 500]);
+    // The screens show the bet, the multiplier and what it makes; nothing when nobody's points change.
+    const won = right ? 1 : 0;
+    const bonus = (i: number) => g.players.get(ids[i])!.lastResult!.bonus;
+    assert.deepEqual(bonus(won), pct[won] === 100 ? undefined : { base: 200, pct: pct[won] });
+    assert.equal(bonus(1 - won), undefined);
+    assert.equal((right ? publicView(g, 3000).dart!.target : publicView(g, 3000).dart!.bidder)!.pct, pct[won]);
   }
 });
 
@@ -533,4 +539,21 @@ test('the editor sets up a Poisonous Dart game', () => {
   const d = addGame(doc, 'dart', { game: 'Dart', first: 'First' });
   assert.ok(d.questions.length > 0 && d.questions.every((q) => q.type === 'dart' && q.points === 200));
   assert.ok(d.questions.every((q) => questionSchema.safeParse(q).success));
+});
+
+test('points won are sent with their multiplier: base first', () => {
+  const { g, ids } = play([tf('1', 'a'), tf('2', 'b'), price({ game: 'c' })], { games: [G('a'), G('b'), G('c')], positionBonus: true });
+  ok(next(g, 0));
+  ids.forEach((id, i) => ok(submitAnswer(g, id, 0, i === 0, 10)));
+  assert.ok(ids.every((id) => !g.players.get(id)!.lastResult!.bonus), 'the first game has none');
+  ok(next(g, 20)); ok(next(g, 30));
+  ids.forEach((id, i) => ok(submitAnswer(g, id, 1, i < 2, 40)));
+  const [a, b, c] = ids.map((id) => g.players.get(id)!);
+  assert.deepEqual([a.pct, a.lastResult!.points, a.lastResult!.bonus], [95, 95, { base: 100, pct: 95 }]);
+  assert.deepEqual([b.lastResult!.points, b.lastResult!.bonus, c.lastResult!.bonus], [b.pct, b.pct === 100 ? undefined : { base: 100, pct: b.pct }, undefined]);
+  ok(next(g, 50)); ok(next(g, 60));
+  ok(submitAnswer(g, ids[0], 2, { value: 0 }, 3000));
+  ok(next(g, 4000));
+  const rows = (g.reveal!.summary as { rows: { pct?: number }[] }).rows;
+  assert.equal(rows[0].pct, a.pct);
 });

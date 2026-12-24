@@ -583,6 +583,7 @@ function closeQuestion(g: LiveGame, now: number): void {
     const comebackBonus = points > 0 && !solo && p.comeback ? Math.round(q.points * COMEBACK_SHARE * fraction) : 0;
     points += comebackBonus;
     // The position bonus applies to anything won, never to what's lost.
+    const base = Math.max(0, points);
     if (points > 0) points = worth(p, points);
     if (a) a.points = points;
     p.score += points;
@@ -602,6 +603,9 @@ function closeQuestion(g: LiveGame, now: number): void {
     if (!a && p.connected && !turns && !solo) p.idle++;
     const wager = bet && bet.amount > 0 ? { amount: bet.amount, delta: bet.delta! } : null;
     p.lastResult = { questionIndex: i, answered: !!a, fraction, points, streak: p.streak, comebackBonus, wager };
+    // (The dart's stake is all there is to win; a wager's has its own line.)
+    const won = dart && bet?.delta && bet.delta > 0 ? bet.amount : base;
+    if (won > 0 && p.pct !== 100) p.lastResult.bonus = { base: won, pct: p.pct };
   }
   // Rank history, for the awards (comeback kid, rollercoaster…).
   rankings(g).forEach((p, r) => {
@@ -1112,10 +1116,10 @@ export function maybeCloseEarly(g: LiveGame, now: number): void {
 
 /** The answers to the current question, for the type's summary (reveal, host tally). */
 export function answerEntries(g: LiveGame) {
-  const out: { name: string; answer: Answer; fraction: number; responseMs: number }[] = [];
+  const out: { name: string; answer: Answer; fraction: number; responseMs: number; pct?: number }[] = [];
   for (const p of g.players.values()) {
     const a = p.answers.get(g.questionIndex);
-    if (a) out.push({ name: p.name, answer: a.answer, fraction: a.fraction, responseMs: a.responseMs });
+    if (a) out.push({ name: p.name, answer: a.answer, fraction: a.fraction, responseMs: a.responseMs, ...(p.pct === 100 ? {} : { pct: p.pct }) });
   }
   return out;
 }

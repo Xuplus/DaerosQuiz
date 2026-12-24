@@ -89,7 +89,7 @@ function buzzInfo(g: LiveGame): BuzzInfo | null {
 
 const tag = (g: LiveGame, id: string): PlayerTag => {
   const p = g.players.get(id);
-  return { playerId: id, name: p?.name ?? '', seat: p?.seat ?? null };
+  return { playerId: id, name: p?.name ?? '', seat: p?.seat ?? null, pct: p?.pct ?? 100 };
 };
 
 /** The step the dart is in, on the question (for pads). */

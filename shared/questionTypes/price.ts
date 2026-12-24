@@ -51,7 +51,7 @@ export interface PriceSolution {
 export interface PriceSummary {
   kind: 'price';
   /** Best first, then those who went over (`place` 0), nearest first. */
-  rows: { name: string; value: number; place: number }[];
+  rows: { name: string; value: number; place: number; pct?: number }[];
 }
 
 /** The counter's steps from 0 to the maximum. */
@@ -111,7 +111,7 @@ export const priceType = {
   summarize: (_q: PriceQuestion, entries: AnswerEntry<PriceAnswer>[]): PriceSummary => ({
     kind: 'price',
     rows: entries
-      .map((e) => ({ name: e.name, value: e.answer.value, place: e.answer.place ?? 0 }))
+      .map((e) => ({ name: e.name, value: e.answer.value, place: e.answer.place ?? 0, ...(e.pct === undefined ? {} : { pct: e.pct }) }))
       .sort((a, b) => (a.place || NUMBER_LIMIT) - (b.place || NUMBER_LIMIT) || a.value - b.value)
       .slice(0, PRICE_SHOWN),
   }),

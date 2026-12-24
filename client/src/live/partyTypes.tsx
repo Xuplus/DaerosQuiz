@@ -7,7 +7,7 @@ import { DART_BETS, bombPick, buzzPick, oddWinners, potShare, priceAt, priceShar
 import { useLang, useT } from '../i18n';
 import { OPTION_SHAPES } from '../questionTypes';
 import { serverNow } from '../socket';
-import { ChoiceTile, Countdown, choicesOf } from './components';
+import { ChoiceTile, Countdown, Won, choicesOf } from './components';
 import { ChoiceBoard, ChoiceInput, formatNumber, type LivePlay, type RevealData, type TypeUi } from './types';
 
 // The live UIs of the party types (registered in TYPE_UIS, types.tsx): Stop
@@ -313,7 +313,7 @@ export const priceUi: TypeUi = {
                 <span className="price-place">{r.place ? placeText(r.place) : '💥'}</span>
                 <span className="closest-name">{r.name || '—'}</span>
                 <span>{fmt(r.value)}</span>
-                <b className="price-points">{r.place ? `+${Math.round(q.points * priceShare(r.place))}` : t('price_over')}</b>
+                <b className="price-points">{!r.place ? t('price_over') : priceShare(r.place) > 0 ? <Won base={Math.round(q.points * priceShare(r.place))} pct={r.pct} /> : '+0'}</b>
               </li>
             ))}
           </ol>
@@ -714,8 +714,8 @@ const seatStyle = (p: PlayerTag | null) => (p?.seat ? ({ '--seat': `#${SEAT_COLO
 /** A controller's buttons: ▲ ◆ ● ■, then the big one. */
 const DART_SHAPES = [...OPTION_SHAPES.slice(0, 4), '⬤'];
 
-/** Where the dart is: the highest bet, who picks, who answers, and how it ended. */
-export function DartBanner({ dart, me }: { dart: DartInfo; me?: string | null }) {
+/** Where the dart is: the highest bet, who picks, who answers, and how it ended (`sum`: with the winner's multiplied points). */
+export function DartBanner({ dart, me, sum = true }: { dart: DartInfo; me?: string | null; sum?: boolean }) {
   const t = useT();
   const { step, top, bidder, target, outcome } = dart;
   const a = bidder?.name || '—';
@@ -739,6 +739,12 @@ export function DartBanner({ dart, me }: { dart: DartInfo; me?: string | null })
       </span>
       <div>
         <p className="dart-who">{title}</p>
+        {/* The sum, when the winner's points are multiplied (the title has just the bet). */}
+        {sum && (outcome === 'right' || outcome === 'wrong') && who && who.pct !== 100 && (
+          <p className="dart-won">
+            <Won base={top} pct={who.pct} />
+          </p>
+        )}
         {note && <p className="dart-note">{note}</p>}
       </div>
     </div>

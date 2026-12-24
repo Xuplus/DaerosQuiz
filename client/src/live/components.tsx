@@ -34,6 +34,28 @@ export function choicesOf(q: PublicQuestion, labels: { trueLabel: string; falseL
   return order.map((k) => byKey.get(k)).filter((c): c is Choice => !!c);
 }
 
+/**
+ * Points won: "+200", or with a position bonus the sum it makes, "+200 ×1.2 = 240"
+ * (the base first: that's what the question was worth).
+ */
+export function Won({ base, pct = 100, count }: { base: number; pct?: number; count?: boolean }) {
+  const t = useT();
+  return (
+    <span className="won">
+      <span>+{count ? <CountUp from={0} to={base} /> : base}</span>
+      {pct !== 100 && (
+        <>
+          {' '}
+          <span className={`won-pct ${pct > 100 ? 'up' : 'down'}`} title={t('won_pct')}>
+            ×{pct / 100}
+          </span>{' '}
+          <span className="won-total">= {Math.round((base * pct) / 100)}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 export function ChoiceTile({
   choice,
   selected,

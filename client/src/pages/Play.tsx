@@ -5,7 +5,7 @@ import type { Answer } from '../../../shared/questionTypes';
 import { mediaUrl } from '../media';
 import { LiveReveal } from '../live/Reveal';
 import { useT } from '../i18n';
-import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage } from '../live/components';
+import { CountUp, Countdown, Flame, Leaderboard, Podium, QuestionCountdown, QuestionHeader, QuestionImage, Won } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { AnswerInput, LockedAnswer, MyResult, headerShowsImage, lockedTitle, showsCorrect } from '../live/types';
 import { BombBanner, DartBanner } from '../live/partyTypes';
@@ -303,8 +303,8 @@ function DartReveal({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
   }, [game.questionIndex]);
   return (
     <section className="card center">
-      <DartBanner dart={d} me={me.playerId} />
-      {change !== 0 && <p className={`big-number ${change < 0 ? 'lost' : ''}`}>{change > 0 ? `+${change}` : `−${-change}`}</p>}
+      <DartBanner dart={d} me={me.playerId} sum={change <= 0} />
+      {change !== 0 && <p className={`big-number ${change < 0 ? 'lost' : ''}`}>{change > 0 ? <Won base={r?.bonus?.base ?? change} pct={r?.bonus?.pct} /> : `−${-change}`}</p>}
       {game.reveal && <MyResult q={game.question!} solution={game.reveal.solution} summary={game.reveal.summary} answer={null} />}
       {game.reveal?.explanation && <p className="explanation">💡 {game.reveal.explanation}</p>}
       {game.scoresHidden && <p className="muted">🙈 {t('game_scores_hidden')}</p>}
@@ -326,7 +326,7 @@ function RevealScreen({ game, me }: { game: PublicGameState; me: PlayerSelf }) {
       <h2 className="verdict-title">{t(`live_verdict_${verdict}`)}</h2>
       {r && r.points > 0 && (
         <p className="big-number">
-          +<CountUp from={0} to={r.points} />
+          <Won base={r.bonus?.base ?? r.points} pct={r.bonus?.pct} count />
         </p>
       )}
       {/* A wrong buzz can cost points. */}

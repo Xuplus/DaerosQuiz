@@ -7,7 +7,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 export interface HelloRequest {
   protocol: number;
@@ -159,6 +159,8 @@ export interface PlayerTag {
   name: string;
   /** A controller seat's number, or null for a phone. */
   seat: number | null;
+  /** What the points they win are worth in this game, in % (the position bonus; 100: as they are). */
+  pct: number;
 }
 
 /**
@@ -206,6 +208,8 @@ export interface QuestionResult {
   comebackBonus: number;
   /** The bet on a wager question: `delta` is +amount (won) or what was lost; not part of `points`. */
   wager: { amount: number; delta: number } | null;
+  /** The position bonus on what was won: worth `pct` % of `base` (absent: nothing won, or nothing to multiply). */
+  bonus?: { base: number; pct: number };
 }
 
 /** One player's private view (sent only to that player's sockets). */
