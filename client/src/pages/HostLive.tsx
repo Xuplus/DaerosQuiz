@@ -11,7 +11,7 @@ import { livePlay, questionClock } from '../live/clock';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { AwardCard } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
-import { BombBanner } from '../live/partyTypes';
+import { BombBanner } from '../live/Bomb';
 import { WagerBadge, WagerHead } from '../live/Wager';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { socket } from '../socket';

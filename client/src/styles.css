@@ -1046,21 +1046,80 @@ button.echo-button:disabled { cursor: default; }
 .price-rows .over .price-points { color: var(--danger); }
 .present .price-rows { max-width: 1100px; font-size: clamp(18px, 3.6cqh, 36px); }
 
-/* Pass the bomb: a banner in the colour of whoever has it */
-.bomb { display: flex; align-items: center; justify-content: center; gap: 0.6em; padding: 0.4em 1em; border-radius: 0.6em; background: var(--card); border: 3px solid var(--seat, var(--danger)); animation: pop-in 0.35s ease-out; }
+/* Pass the bomb: a banner in the colour of whoever has it, with the bomb and its fuse.
+   Bomb.tsx keeps `--fuse` (1 = whole, 0 = the spark is inside), `--heat` (1 − fuse) and data-stage. */
+.bomb { --b: 5em; --rope: 0.55em; display: flex; align-items: flex-start; box-sizing: border-box; width: min(100%, 58em); margin: 0 auto; padding: 0.5em 1.4em 0.5em 0.8em; border-radius: 0.6em; background: var(--card); border: 3px solid var(--seat, var(--danger)); animation: pop-in 0.35s ease-out; }
 .bomb p { margin: 0; overflow-wrap: anywhere; }
 .bomb-icon { font-size: 2.6em; line-height: 1; }
-.bomb.lit .bomb-icon { animation: bomb-tick 1s ease-in-out infinite; }
+.bomb-side { flex: 1; min-width: 0; text-align: center; }
+.bomb-art { flex: none; width: var(--b); height: var(--b); overflow: visible; }
+.bomb-body { fill: color-mix(in srgb, #d1272c calc(var(--heat, 0) * 65%), #2b2f45); stroke: #0008; stroke-width: 2; }
+.bomb-glow { fill: #ff5a1f; opacity: 0; }
+.bomb-neck { fill: #596080; }
+.bomb-shine { fill: #fff; opacity: 0.35; }
+.bomb-stub { fill: none; stroke: #c9a26b; stroke-width: 7; stroke-linecap: round; }
+.bomb-eyes circle { fill: #fff; }
+.bomb-eyes .pupil { fill: #111; }
+.bomb-mouth { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; display: none; }
+.bomb-mouth.face-inside { fill: #300; }
+.bomb-sweat { fill: #7fd0ff; display: none; }
+.bomb-smoke { fill: #b9bdca; opacity: 0; }
+.bomb[data-stage='calm'] .face-calm, .bomb[data-stage='warm'] .face-warm, .bomb[data-stage='hot'] .face-hot, .bomb[data-stage='inside'] .face-inside { display: inline; }
+.bomb[data-stage='hot'] .bomb-sweat, .bomb[data-stage='inside'] .bomb-sweat { display: inline; }
+.bomb[data-stage='hot'] .bomb-eyes, .bomb[data-stage='inside'] .bomb-eyes { transform: scale(1.2); transform-origin: 45px 56px; }
+.bomb[data-stage='inside'] .bomb-stub { display: none; }
+.bomb.burning .bomb-art { transform-origin: 44% 90%; animation: bomb-tick 1s ease-in-out infinite; }
+.bomb.burning[data-stage='warm'] .bomb-art { animation-duration: 0.7s; }
+.bomb.burning[data-stage='hot'] .bomb-art { animation-duration: 0.42s; }
+.bomb.burning[data-stage='inside'] .bomb-art { animation: bomb-tremble 0.16s linear infinite, bomb-swell 0.9s ease-in-out infinite; }
+.bomb[data-stage='inside'] .bomb-glow { opacity: 0.35; }
+.bomb.burning[data-stage='inside'] .bomb-glow { animation: bomb-glow 0.9s ease-in-out infinite; }
+.bomb.burning[data-stage='inside'] .bomb-smoke { opacity: 1; }
+.bomb.burning[data-stage='inside'] .bomb-smoke circle { animation: bomb-smoke 1.5s ease-out infinite; }
+.bomb-smoke circle:nth-child(2) { animation-delay: 0.5s !important; }
+.bomb-smoke circle:nth-child(3) { animation-delay: 1s !important; }
+/* The rope, level with the bomb's neck; the ash of what has burnt stays behind it. */
+.fuse { position: relative; height: calc(var(--b) * 0.4); }
+.fuse::before { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1px); border-top: 2px dashed var(--line); }
+.fuse-rope { position: absolute; left: -1px; top: calc(50% - var(--rope) / 2); height: var(--rope); width: calc(var(--fuse, 1) * 100%); border-radius: 0 99px 99px 0; background: repeating-linear-gradient(115deg, #c9a26b 0 0.3em, #8d6b3d 0.3em 0.5em); }
+.fuse-spark { position: absolute; right: -0.7em; top: 50%; width: 1.4em; height: 1.4em; margin-top: -0.7em; border-radius: 50%; background: radial-gradient(circle, #fff 0 18%, #ffd84a 34%, #ff7a1a 55%, transparent 72%); opacity: 0; }
+.fuse-spark::before { content: ''; position: absolute; inset: -0.6em; background: conic-gradient(from 10deg, transparent 0 8%, #ffd84a 9% 11%, transparent 12% 27%, #fff 28% 30%, transparent 31% 46%, #ff9a3c 47% 49%, transparent 50% 68%, #ffd84a 69% 71%, transparent 72% 86%, #fff 87% 89%, transparent 90%); border-radius: 50%; mask: radial-gradient(circle, #000 30%, transparent 70%); }
+.bomb.burning .fuse-spark { opacity: 1; animation: fuse-flicker 0.32s linear infinite; }
+.bomb.burning .fuse-spark::before { animation: fuse-spin 0.5s steps(5) infinite; }
+.bomb[data-stage='inside'] .fuse-rope, .bomb[data-stage='inside'] .fuse::before, .fuse-inside { display: none; }
+.bomb[data-stage='inside'] .fuse-inside { display: grid; place-items: center; height: 100%; color: #ff9a3c; line-height: 1.1; }
+.bomb.burning .fuse-inside { animation: bomb-glow-text 0.9s ease-in-out infinite; }
+/* A wrong answer: a piece of it falls off. */
+.fuse-piece { position: absolute; left: calc(var(--fuse, 0) * 100%); top: calc(50% - var(--rope) / 2); height: var(--rope); width: calc(var(--cut) * 100%); border-radius: 4px; background: repeating-linear-gradient(115deg, #c9a26b 0 0.3em, #8d6b3d 0.3em 0.5em); opacity: 0; animation: fuse-drop 1.1s 0.25s ease-in backwards; }
 .bomb-who { font-size: 1.5rem; font-weight: 800; }
 .bomb-note { font-weight: 700; color: var(--danger); }
 .bomb.mine { background: color-mix(in srgb, var(--danger) 22%, var(--card)); }
-.bomb.boom { background: var(--danger); border-color: var(--danger); color: #fff; animation: shake 0.5s 2; }
+.bomb.boom { align-items: center; justify-content: center; width: auto; max-width: 100%; background: var(--danger); border-color: var(--danger); color: #fff; animation: shake 0.5s 2; }
+.bomb.boom .bomb-side { flex: 0 1 auto; padding-left: 0.6em; }
 .bomb.boom .bomb-note { color: #fff; }
 .bomb.boom .bomb-icon { animation: bomb-boom 0.6s ease-out; }
-.present .bomb { font-size: 4cqh; }
+.present .bomb { --b: 6.6em; --rope: 0.7em; font-size: 4cqh; }
 .present .bomb-who { font-size: 6.5cqh; line-height: 1.15; }
 .present .bomb.boom .bomb-who { font-size: 9cqh; }
-@keyframes bomb-tick { 50% { transform: scale(1.12) rotate(6deg); } }
+/* The room: reddening edges, a throb once the spark is inside, and the bang. */
+.bomb-aura { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: calc(var(--heat, 0) * var(--heat, 0) * 0.7); background: radial-gradient(ellipse at center, transparent 52%, rgba(229, 40, 40, 0.65)); }
+.bomb-aura.burning[data-stage='inside'] { animation: bomb-throb 0.9s ease-in-out infinite; }
+.bomb-blast { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; background: radial-gradient(circle, #fff, #ffb03a 45%, #e5281f); opacity: 0; animation: bomb-flash 0.9s ease-out; }
+.bomb-blast i { position: absolute; left: 50%; top: 45%; width: var(--big); height: var(--big); border-radius: 50%; background: #2b1a10; animation: bomb-ember 0.9s ease-out; }
+.present.blown .present-stage { animation: bomb-quake 0.7s linear; }
+@keyframes bomb-tick { 50% { transform: scale(1.06) rotate(4deg); } }
+@keyframes bomb-tremble { 25% { translate: -2px 1px; } 50% { translate: 2px -1px; } 75% { translate: -1px -2px; } }
+@keyframes bomb-swell { 15% { transform: scale(1.12); } 30% { transform: scale(1.02); } 42% { transform: scale(1.09); } }
+@keyframes bomb-glow { 15% { opacity: 0.85; } 30% { opacity: 0.4; } 42% { opacity: 0.7; } }
+@keyframes bomb-glow-text { 15% { transform: scale(1.06); color: #ffd84a; } }
+@keyframes bomb-smoke { from { transform: none; opacity: 0.8; } to { transform: translate(8px, -34px) scale(2); opacity: 0; } }
+@keyframes bomb-throb { 15% { opacity: 1; } 30% { opacity: 0.6; } 42% { opacity: 0.9; } }
+@keyframes bomb-flash { from { opacity: 1; } 25% { opacity: 0.85; } }
+@keyframes bomb-ember { from { transform: rotate(var(--a)) translateX(0); } to { transform: rotate(var(--a)) translateX(var(--far)) scale(0.3); } }
+@keyframes bomb-quake { 10% { transform: translate(-14px, 8px) rotate(-1deg); } 25% { transform: translate(12px, -9px) rotate(1deg); } 40% { transform: translate(-9px, -6px); } 55% { transform: translate(8px, 5px); } 75% { transform: translate(-4px, 2px); } }
+@keyframes fuse-flicker { 30% { transform: scale(1.35); } 60% { transform: scale(0.85); } }
+@keyframes fuse-spin { to { transform: rotate(360deg); } }
+@keyframes fuse-drop { from { opacity: 1; transform: none; } 30% { opacity: 1; } to { opacity: 0; transform: translateY(3.2em) rotate(24deg); } }
 @keyframes bomb-boom { from { transform: scale(0.2); } 60% { transform: scale(1.7); } }
 
 /* Poisonous dart */

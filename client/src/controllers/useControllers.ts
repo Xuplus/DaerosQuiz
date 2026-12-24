@@ -4,6 +4,7 @@ import { idleLights, lightsCommand, vibrateCommand, type MasterLine } from '../.
 import type { Ack, HostGameState, HostPlayer, SeatPhone } from '../../../shared/protocol';
 import { isQuiet, type PadButton } from '../../../shared/questionTypes';
 import { useT } from '../i18n';
+import { HEARTBEAT_MS, fuseMs } from '../live/Bomb';
 import { popEmoji } from '../live/Reactions';
 import { openMs } from '../live/clock';
 import { socket } from '../socket';
@@ -26,6 +27,8 @@ const BUZZ_RIGHT = 250;
 const BUZZ_TURN = 180;
 /** The bomb went off in this seat's hands. */
 const BUZZ_BOOM = 900;
+/** One of its heartbeats, before that. */
+const BUZZ_BEAT = 60;
 /** What each button (big, then ▲ ◆ ● ■) says while waiting in the lobby. */
 const LOBBY_EMOJIS: Record<PadButton, string> = { 0: '🎉', 1: '😂', 2: '🔥', 3: '😮', 4: '👏' };
 /** The seat's place in the strip on this page (SeatStrip.tsx): its emojis rise from there. */
@@ -332,6 +335,16 @@ export function useControllers(g: HostGameState | null, pin: string): Controller
       }
     }
   });
+
+  // The spark is inside the bomb: its heartbeat, in the hands of whoever holds it.
+  const bomb = on ? (g?.bomb ?? null) : null;
+  const bombEnds = bomb?.fuse.endsAt ?? null;
+  const bombSeat = bomb?.holder.seat ?? null;
+  useEffect(() => {
+    if (!bomb || bombEnds === null || bombSeat === null) return;
+    const h = setInterval(() => fuseMs(bomb) <= 0 && vibrate(bombSeat, BUZZ_BEAT), HEARTBEAT_MS);
+    return () => clearInterval(h);
+  }, [bombEnds, bombSeat]);
 
   return { on, setOn, source: usb ? 'usb' : 'keyboard', master, seats, pad, press };
 }

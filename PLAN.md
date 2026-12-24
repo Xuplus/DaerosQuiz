@@ -877,8 +877,8 @@ Closest without going over 100, then 15 less per place, 0 for 6th, for going
 over and for not pressing; the same number shares a place. A lock-in shows
 without saying whose (`quiet`).
 
-**Step 3, as built:** Pass the Bomb (`bomb`, a preview type). One hidden 60 s
-fuse runs across all its questions, and only burns while one is open. A right
+**Step 3, as built:** Pass the Bomb (`bomb`, a preview type). One fuse of
+about a minute (50 s that show, then a random 5–15 s inside the bomb) runs across all its questions, and only burns while one is open. A right
 answer passes the bomb to a random other team and never resets the fuse; a wrong
 one cuts 10 s (which can set it off) and brings the same team a new question.
 Boom: −100, never below 0. Next lights a new fuse, on a random team, with the

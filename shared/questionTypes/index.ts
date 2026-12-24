@@ -147,13 +147,16 @@ export interface TypeDef<Q, A> {
   };
   /**
    * Only one player answers: whoever holds the bomb (Pass the bomb). The
-   * engine keeps the fuse, which runs across consecutive questions, and never
-   * tells any screen how long is left. The question's points are what it costs
+   * engine keeps the fuse, which runs across consecutive questions. Screens
+   * see most of it burn; its end is inside the bomb, and they're never told
+   * how long that is. The question's points are what it costs
    * to be holding it when it goes off.
    */
   bomb?: {
-    /** How long a new fuse burns while questions are open (ms). */
+    /** How long a new fuse is seen burning while questions are open (ms). */
     fuseMs: number;
+    /** Then how long it burns inside the bomb: random, from … to (ms). */
+    hiddenMs: [min: number, max: number];
     /** What a wrong answer takes off it (ms). */
     cutMs: number;
     /** The holder's answer (null: none yet) once the bomb went off on them. */
@@ -291,9 +294,10 @@ export function turnsOf(q: Question): { turnMs: number | null; verdict(ms: numbe
   return t ? { turnMs: t.turnMs(q), verdict: (ms, right) => t.verdict(q, ms, right) as Answer } : null;
 }
 
+type BombRules = { fuseMs: number; hiddenMs: [min: number, max: number]; cutMs: number; exploded(a: Answer | null): Answer };
 /** The bomb's rules, on a question only its holder answers (see `TypeDef.bomb`), or null. */
-export function bombOf(q: Question): { fuseMs: number; cutMs: number; exploded(a: Answer | null): Answer } | null {
-  return (def(q.type).bomb as { fuseMs: number; cutMs: number; exploded(a: Answer | null): Answer } | undefined) ?? null;
+export function bombOf(q: Question): BombRules | null {
+  return (def(q.type).bomb as BombRules | undefined) ?? null;
 }
 
 /** The dart's rules, on a question played for a bet (see `TypeDef.dart`), or null. */
@@ -481,5 +485,5 @@ export { PRICE_DECIMALS, PRICE_SHARES, priceAt, priceMs, priceShare, type PriceA
 export { oddShare, oddWinners, type OddQuestion, type OddSolution } from './odd';
 export { type EchoAnswer, type EchoQuestion, type EchoSolution, type EchoSummary, type PublicEcho } from './echo';
 export { DART_BETS, DART_TOP, type DartAnswer, type DartQuestion, type DartStep, type PublicDart } from './dart';
-export { BOMB_CUT_MS, BOMB_FUSE_MS, bombPick, type BombAnswer, type BombQuestion } from './bomb';
+export { BOMB_CUT_MS, BOMB_FUSE_MS, BOMB_HIDDEN_MS, bombPick, type BombAnswer, type BombQuestion } from './bomb';
 export { BUZZ_ANSWER_MAX, BUZZ_ANSWER_SECS, BUZZ_LETTER_MAX, BUZZ_PENALTIES, buzzPick, type BuzzAnswer, type BuzzQuestion, type BuzzSolution, type BuzzSummary, type PublicBuzz } from './buzz';

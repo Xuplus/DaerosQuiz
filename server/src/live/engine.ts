@@ -94,8 +94,10 @@ export interface LiveBuzz {
 /** Pass the bomb: the fuse and who holds it, kept from one bomb question to the next. */
 export interface LiveBomb {
   holderId: string;
-  /** What was left of the fuse when the question opened, or once it ended (ms). A secret: no view sends it. */
+  /** What was left of the whole fuse when the question opened, or once it ended (ms). A secret: no view sends it. */
   left: number;
+  /** How much of the fuse's end is inside the bomb, out of sight (ms): random, and as secret. */
+  hidden: number;
   /** A new fuse (its first question gets the reading time). */
   fresh: boolean;
   /** How the current question ended. */
@@ -538,7 +540,7 @@ function openQuestion(g: LiveGame, now: number): void {
     return dartStep(g, 'bet', now);
   }
   if (bombOf(q)) {
-    // The time left is a secret: no closing time, just the fuse. (No grace: it's off when it's off.)
+    // When it goes off is a secret: no closing time, just the fuse (views show the part outside the bomb). (No grace: it's off when it's off.)
     g.closesAt = null;
     g.deadline = g.bomb ? now + g.bomb.left : null;
     return;
@@ -960,7 +962,8 @@ function bombFor(g: LiveGame, index: number): LiveBomb | null {
   const due = burning ? g.players.get(old.outcome === 'passed' && old.nextId ? old.nextId : old.holderId) : undefined;
   const holder = due?.connected ? due : randomPlayer(g);
   if (!holder) return null;
-  return { holderId: holder.id, left: burning ? old.left : rules.fuseMs, fresh: !burning, outcome: null, nextId: null };
+  const hidden = burning ? old.hidden : randomInt(rules.hiddenMs[0], rules.hiddenMs[1] + 1);
+  return { holderId: holder.id, left: burning ? old.left : rules.fuseMs + hidden, hidden, fresh: !burning, outcome: null, nextId: null };
 }
 
 /** Whether another question follows with the same fuse. */

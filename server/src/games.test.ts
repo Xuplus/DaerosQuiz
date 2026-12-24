@@ -240,12 +240,20 @@ const bomb = (id: string, game = 'b', o: object = {}): Question =>
   ({ ...base, id, type: 'bomb', prompt: `B-${id}`, game, options: ['a', 'b', 'c', 'd'].map((x) => ({ id: x, text: x, image: null, correct: x === 'a' })), ...o }) as Question;
 const bombs = (n: number, game = 'b') => Array.from({ length: n }, (_, i) => bomb(`${game}${i}`, game));
 const holder = (g: LiveGame) => g.bomb!.holderId;
+/** Starts the bomb's first question, or its next one after a bang, with 60 s of fuse: 50 that show and 10 inside. */
+const light = (g: LiveGame, now: number) => {
+  ok(next(g, now));
+  const extra = g.bomb!.hidden - 10_000;
+  g.bomb!.hidden -= extra;
+  g.bomb!.left -= extra;
+  if (g.deadline !== null && g.phase === 'open') g.deadline -= extra;
+};
 const RIGHT = bombPick('a');
 const WRONG = bombPick('b');
 
 test('the bomb: a right answer passes it on without touching the fuse, a wrong one cuts 10 s', () => {
   const { g, ids } = play(bombs(20), { games: [G('b')], startPoints: 300, positionBonus: true });
-  ok(next(g, 0));
+  light(g, 0);
   const first = holder(g);
   assert.ok(ids.includes(first));
   assert.equal(g.deadline, 60_000);
@@ -272,13 +280,13 @@ test('the bomb: a right answer passes it on without touching the fuse, a wrong o
   assert.ok(onDeadline(g, t));
   assert.deepEqual([g.phase, g.bomb!.outcome, g.deadline], ['reveal', 'boom', null]);
   assert.deepEqual(ids.map((id) => score(g, id)), ids.map((id) => (id === second ? 200 : 300)), 'nothing won, 100 lost');
-  ok(next(g, t));
+  light(g, t);
   assert.deepEqual([g.phase, g.deadline! - t], ['open', 60_000], 'a new fuse');
 });
 
 test('the bomb: a wrong answer near the end sets it off; never below 0', () => {
   const { g } = play(bombs(3), { games: [G('b')], startPoints: 40 });
-  ok(next(g, 0));
+  light(g, 0);
   const p = holder(g);
   ok(submitAnswer(g, p, 0, WRONG, 51_000));
   assert.equal(g.bomb!.outcome, 'boom');
@@ -287,9 +295,9 @@ test('the bomb: a wrong answer near the end sets it off; never below 0', () => {
   assert.equal(submitAnswer(g, p, 0, { pick: 'a', boom: true }, 51_000).ok, false);
 });
 
-test('the bomb: no screen is ever told how long is left', () => {
+test('the bomb: no screen is ever told when it goes off', () => {
   const { g, ids } = play(bombs(4), { games: [G('b', 5)] });
-  ok(next(g, 0));
+  light(g, 0);
   assert.equal(g.phase, 'intro', 'a new fuse: time to read and see who has it');
   assert.equal(publicView(g, 0).question!.options, undefined);
   assert.ok(onDeadline(g, 5000));
@@ -297,7 +305,7 @@ test('the bomb: no screen is ever told how long is left', () => {
     const p = g.players.get(ids[0])!;
     for (const v of [publicView(g, 5000), hostView(g, 5000), selfView(g, p)]) {
       const json = JSON.stringify(v);
-      for (const s of ['"left"', '"deadline"', '"remainingMs"', '"fresh"', String(g.deadline ?? g.remainingMs)]) assert.ok(!json.includes(s), s);
+      for (const s of ['"left"', '"hidden"', '"deadline"', '"remainingMs"', '"fresh"', String(g.deadline ?? g.remainingMs)]) assert.ok(!json.includes(s), s);
     }
     assert.equal(publicView(g, 5000).closesAt, null);
   };
@@ -313,7 +321,7 @@ test('the bomb: no screen is ever told how long is left', () => {
 
 test('the bomb: skipping, leaving, going offline and a restart', () => {
   const { g } = play(bombs(8), { games: [G('b')] });
-  ok(next(g, 0));
+  light(g, 0);
   const a = holder(g);
   ok(next(g, 4000));
   assert.deepEqual([g.bomb!.outcome, g.bomb!.left], ['skipped', 56_000]);
@@ -352,7 +360,7 @@ test('the bomb: skipping, leaving, going offline and a restart', () => {
 
 test('the bomb: each game lights its own, the last question leaves it unexploded, and it stays out of streaks and bets', () => {
   const { g } = play([...bombs(1, 'b'), ...bombs(2, 'c')], { games: [G('b'), G('c')] });
-  ok(next(g, 0));
+  light(g, 0);
   ok(submitAnswer(g, holder(g), 0, RIGHT, 20_000));
   assert.equal(g.players.get(holder(g))!.correctCount, 1, 'the report counts it');
   assert.deepEqual([g.bomb!.nextId, g.deadline], [null, null], 'nothing left to pass: the host goes on');
@@ -360,9 +368,48 @@ test('the bomb: each game lights its own, the last question leaves it unexploded
   ok(next(g, 20_000));
   assert.equal(g.phase, 'leaderboard');
   assert.equal(publicView(g, 20_000).bomb, null);
-  ok(next(g, 20_000));
+  light(g, 20_000);
   assert.equal(g.deadline, 80_000, 'a full fuse');
   assert.equal((questionSchema.parse({ ...bomb('w'), wager: true }) as { wager?: boolean }).wager, false);
+});
+
+test('the bomb: the fuse that shows is always as long, and says nothing of the part inside', () => {
+  const inside = new Set<number>();
+  for (let i = 0; i < 40; i++) {
+    const { g } = play(bombs(2), { games: [G('b')] });
+    ok(next(g, 0));
+    inside.add(g.bomb!.hidden);
+    assert.ok(g.bomb!.hidden >= 5000 && g.bomb!.hidden <= 15_000);
+    assert.equal(g.deadline, 50_000 + g.bomb!.hidden);
+    assert.deepEqual(publicView(g, 0).bomb!.fuse, { endsAt: 50_000, ms: 50_000, cut: 0 }, 'whatever is inside');
+  }
+  assert.ok(inside.size > 20, 'random');
+
+  const { g } = play(bombs(9), { games: [G('b')] });
+  const fuse = (now: number) => publicView(g, now).bomb!.fuse;
+  light(g, 0);
+  setPaused(g, true, 10_000);
+  assert.deepEqual(fuse(10_000), { endsAt: null, ms: 40_000, cut: 0 }, 'paused: it stays as it is');
+  setPaused(g, false, 20_000);
+  assert.equal(fuse(20_000).endsAt, 60_000);
+  let t = 25_000;
+  ok(submitAnswer(g, holder(g), 0, WRONG, t));
+  assert.deepEqual(fuse(t), { endsAt: null, ms: 25_000, cut: 10_000 });
+  assert.ok(onDeadline(g, (t += BOMB_PASS_MS)));
+  assert.equal(fuse(t).endsAt, t + 25_000);
+  // 4 s of it left outside: the cut takes those and goes on inside.
+  t += 21_000;
+  ok(submitAnswer(g, holder(g), 1, WRONG, t));
+  assert.deepEqual([g.bomb!.left, fuse(t)], [4000, { endsAt: null, ms: 0, cut: 4000 }]);
+  assert.ok(onDeadline(g, (t += BOMB_PASS_MS)));
+  assert.equal(fuse(t).endsAt, t - 6000, 'it has been inside for 6 s: everyone can work that out');
+  assert.ok(onDeadline(g, t + 4000));
+  assert.deepEqual([g.bomb!.outcome, fuse(t + 4000).ms], ['boom', 0]);
+
+  // A bomb saved before the fuse showed.
+  const old = JSON.parse(toSnapshot(g));
+  delete old.bomb.hidden;
+  assert.equal(fromSnapshot(JSON.stringify(old))!.bomb!.hidden, 10_000);
 });
 
 test('the bomb on controllers: only the holder has lights and a say', () => {
@@ -377,7 +424,7 @@ test('the bomb on controllers: only the holder has lights and a say', () => {
 
 test('finishing a game early leaves its other questions out', () => {
   const { g } = play([...bombs(9), tf('z', 'z')], { games: [G('b'), G('z')] });
-  ok(next(g, 0));
+  light(g, 0);
   assert.equal(finishGame(g, 0, 1000).ok, false, 'not while a question is open');
   assert.ok(onDeadline(g, 60_000));
   assert.equal(finishGame(g, 3, 60_000).ok, false);

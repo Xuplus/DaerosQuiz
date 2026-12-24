@@ -7,7 +7,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 export interface HelloRequest {
   protocol: number;
@@ -122,7 +122,7 @@ export interface PublicGameState {
   playSeed: string | null;
   /** Buzz in: whose turn it is (the question's clock is stopped meanwhile: `closesAt` is null). */
   buzz: BuzzInfo | null;
-  /** Pass the bomb: who holds it (how long the fuse has left is never sent). */
+  /** Pass the bomb: who holds it and the part of its fuse that shows (when it goes off is never sent). */
   bomb: BombInfo | null;
   /** Poisonous dart: the step being played, the bet and who's in it. */
   dart: DartInfo | null;
@@ -175,6 +175,15 @@ export interface BombInfo {
   outcome: BombOutcome | null;
   /** Who gets it next, once passed (null when no question is left for them). */
   next: PlayerTag | null;
+  /** The part of the fuse outside the bomb. How much more burns inside, hidden, is random and never sent. */
+  fuse: {
+    /** While it burns: when (server time) the spark goes into the bomb; may be past. Null: it isn't burning. */
+    endsAt: number | null;
+    /** What shows of it (ms) while it isn't burning (0: it's inside). */
+    ms: number;
+    /** What the wrong answer took off the part that shows (ms). */
+    cut: number;
+  };
 }
 
 /**

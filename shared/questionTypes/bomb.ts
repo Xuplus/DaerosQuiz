@@ -4,15 +4,17 @@ import { fitOptions, type PadDef, type PadLook } from './pad';
 import { baseFields, commonIssues, emptyOptionIssues, itemId, optionsSchema, publicBase, publicOptions, type PlayIssue, type PublicQuestion } from './common';
 
 // Pass the bomb: 2–6 options, one right, and only the player holding the bomb
-// answers. One hidden fuse runs across consecutive bomb questions (the engine
+// answers. One fuse runs across consecutive bomb questions (the engine
 // keeps it: `LiveGame.bomb`): a right answer passes the bomb to a random other
 // player without touching the fuse, a wrong one shortens it and brings the
 // holder another question. Whoever holds it when it goes off loses the
 // question's points; nothing is ever won. Then the host lights a new fuse.
 // Answer = { pick?, boom? } — `boom` is only ever written by the engine.
 
-/** How long a new fuse burns, while questions are open. */
-export const BOMB_FUSE_MS = 60_000;
+/** How long a new fuse is seen burning, while questions are open. Always the same, so timing it says nothing. */
+export const BOMB_FUSE_MS = 50_000;
+/** Then it burns on inside the bomb, out of sight, for a random time in this range (a secret of the server's). */
+export const BOMB_HIDDEN_MS: [min: number, max: number] = [5_000, 15_000];
 /** How much a wrong answer takes off it. */
 export const BOMB_CUT_MS = 10_000;
 
@@ -68,6 +70,7 @@ export const bombType = {
   untimed: true as const,
   bomb: {
     fuseMs: BOMB_FUSE_MS,
+    hiddenMs: BOMB_HIDDEN_MS,
     cutMs: BOMB_CUT_MS,
     exploded: (a: BombAnswer | null): BombAnswer => ({ ...a, boom: true }),
   },

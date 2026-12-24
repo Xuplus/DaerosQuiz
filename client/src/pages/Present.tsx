@@ -10,7 +10,7 @@ import { Confetti } from '../live/Confetti';
 import { Countdown, Leaderboard, Letters, PODIUM_WINNER_MS, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
 import { hidesClock, isQuiet } from '../../../shared/questionTypes';
-import { BombBanner } from '../live/partyTypes';
+import { BombAura, BombBanner, useBombSounds } from '../live/Bomb';
 import { AnswerBoard, headerShowsImage } from '../live/types';
 import { Fit } from '../live/Fit';
 import { AwardCard, AwardList } from '../live/Awards';
@@ -100,7 +100,7 @@ export function Present() {
   const over = g.phase === 'podium' || g.phase === 'awards' || g.phase === 'ended';
 
   return (
-    <div className={`present phase-${g.phase}`}>
+    <div className={`present phase-${g.phase} ${g.bomb?.outcome === 'boom' ? 'blown' : ''}`}>
       <header className="present-bar">
         <span className="present-title">{g.title || t('untitled')}</span>
         {g.phase !== 'lobby' && !over && (
@@ -135,6 +135,8 @@ export function Present() {
       </main>
       {/* Outside the stage, which would hold a full-screen layer in. */}
       {g.phase === 'podium' && <Confetti delayMs={PODIUM_WINNER_MS} />}
+
+      {g.bomb && <BombAura key={g.bomb.outcome === 'boom' ? g.questionIndex : 'aura'} bomb={g.bomb} />}
 
       {pads.on && !over && <SeatStrip c={pads} g={g} />}
 
@@ -314,14 +316,7 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     return stopMusic;
   }, [lobby, audible]);
 
-  // The bomb's fuse ticks evenly while it burns.
-  const burning = g?.phase === 'open' && !g.paused && !!g.bomb;
-  useEffect(() => {
-    if (!burning) return;
-    let n = 0;
-    const h = setInterval(() => sfx.fuse(n++ % 2 === 1), 500);
-    return () => clearInterval(h);
-  }, [burning]);
+  useBombSounds(g?.bomb ?? null);
 
   // No ticks when the countdown is hidden (they'd give the time away) or stopped (a Buzz in turn).
   const ticking = g?.phase === 'open' && !g.paused && g.question && !hidesClock(g.question.type) ? g.closesAt : null;

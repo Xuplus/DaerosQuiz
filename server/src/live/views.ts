@@ -4,9 +4,9 @@
 import type { ShownAward } from '../../../shared/awards';
 import { positionPct, sectionsOf } from '../../../shared/games';
 import type { BombInfo, DartInfo, PlayerTag, BuzzInfo, GameInfo, HostGameState, LeaderboardEntry, PlayerSelf, PublicGameState, WagerInfo } from '../../../shared/protocol';
-import { isAloud, isPlayed, isQuiet, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion, type PublicQuestion } from '../../../shared/questionTypes';
+import { bombOf, isAloud, isPlayed, isQuiet, isWager, seededShuffle, solutionOf, summarizeAnswers, toPublicQuestion, type PublicQuestion } from '../../../shared/questionTypes';
 import { playerCard } from './awards';
-import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, hasGames, isOver, positions, questionSeed, rankings, reactionsAllowed, readMs, scoresHidden, type LiveGame, type LivePlayer } from './engine';
+import { answerEntries, answeredCount, buttonlessQuestions, currentQuestion, hasGames, isOver, positions, questionSeed, rankings, reactionsAllowed, readMs, scoresHidden, type LiveBomb, type LiveGame, type LivePlayer } from './engine';
 
 const LEADERBOARD_SIZE = 10;
 const SHOWS_QUESTION = new Set(['intro', 'open', 'reveal']);
@@ -107,11 +107,25 @@ function dartInfo(g: LiveGame): DartInfo | null {
   return { step, top, random, outcome, bidder: d.bidderId ? tag(g, d.bidderId) : null, targets: step === 'pick' ? d.targets.map((id) => tag(g, id)) : [], target: d.targetId ? tag(g, d.targetId) : null };
 }
 
-/** Who holds the bomb and how the question went; never what's left of the fuse. */
+/**
+ * The part of the fuse outside the bomb. It's always as long on a new bomb, so
+ * watching it (or timing it) says nothing about the random part inside: that,
+ * and the deadline, never leave the server.
+ */
+function fuseShown(g: LiveGame, b: LiveBomb): BombInfo['fuse'] {
+  const out = (left: number) => Math.max(0, left - b.hidden);
+  const still = (left: number, cut = 0) => ({ endsAt: null, ms: out(left), cut });
+  if (b.outcome === 'wrong') return still(b.left, out(b.left + bombOf(currentQuestion(g)!)!.cutMs) - out(b.left));
+  if (b.outcome || g.phase !== 'open') return still(b.left);
+  if (g.paused || g.deadline === null) return still(g.remainingMs ?? b.left);
+  return { endsAt: g.deadline - b.hidden, ms: out(b.left), cut: 0 };
+}
+
+/** Who holds the bomb, the fuse that shows and how the question went. */
 function bombInfo(g: LiveGame): BombInfo | null {
   const b = SHOWS_QUESTION.has(g.phase) ? g.bomb : null;
   if (!b) return null;
-  return { holder: tag(g, b.holderId), outcome: b.outcome, next: b.nextId ? tag(g, b.nextId) : null };
+  return { holder: tag(g, b.holderId), outcome: b.outcome, next: b.nextId ? tag(g, b.nextId) : null, fuse: fuseShown(g, b) };
 }
 
 /** The current wager question's bet, as counts only: who bet what stays private. */

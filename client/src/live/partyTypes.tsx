@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ECHO_BUTTONS, echoPress, echoSequence, echoView, type EchoPress, type EchoSpeed } from '../../../shared/echoGame';
 import type { RevealClock } from '../../../shared/reveal';
 import { SEAT_COLOURS } from '../../../shared/controllers';
-import type { BombInfo, DartInfo, PlayerTag } from '../../../shared/protocol';
+import type { DartInfo, PlayerTag } from '../../../shared/protocol';
 import { DART_BETS, bombPick, buzzPick, oddWinners, potShare, priceAt, priceShare, type Answer, type PublicQuestion, type Solution } from '../../../shared/questionTypes';
 import { useLang, useT } from '../i18n';
 import { OPTION_SHAPES } from '../questionTypes';
 import { serverNow } from '../socket';
+import { BombBanner } from './Bomb';
 import { ChoiceTile, Countdown, Won, choicesOf } from './components';
 import { ChoiceBoard, ChoiceInput, formatNumber, type LivePlay, type RevealData, type TypeUi } from './types';
 
@@ -626,31 +627,6 @@ export const buzzUi: TypeUi = {
 };
 
 // ----------------------------------------------------------- Pass the bomb
-
-/** Who holds the bomb; once the question is over, what became of it. */
-export function BombBanner({ bomb, points, me }: { bomb: BombInfo; points: number; me?: string | null }) {
-  const t = useT();
-  const { holder, outcome, next } = bomb;
-  // The colour of whoever has it now.
-  const who = outcome === 'passed' && next ? next : holder;
-  const mine = !!me && me === who.playerId;
-  const name = who.name || '—';
-  const say = (key: string) => t(mine ? `${key}_me` : key, { name, n: points });
-  return (
-    <div className={`bomb ${outcome ?? 'lit'} ${mine ? 'mine' : ''}`} style={who.seat ? ({ '--seat': `#${SEAT_COLOURS[who.seat - 1]}` } as CSSProperties) : undefined} role="status">
-      <span className="bomb-icon" aria-hidden>
-        {outcome === 'boom' ? '💥' : '💣'}
-      </span>
-      <div>
-        <p className="bomb-who">
-          {outcome === 'boom' ? say('bomb_boom') : outcome === 'passed' ? (next ? say('bomb_passed') : t('bomb_safe')) : say(outcome === 'wrong' ? 'bomb_wrong' : outcome === 'skipped' ? 'bomb_skipped' : 'bomb_has')}
-        </p>
-        {outcome === 'boom' && points > 0 && <p className="bomb-note">{t('bomb_lost', { n: points })}</p>}
-        {outcome === 'wrong' && <p className="bomb-note">{t('bomb_cut')}</p>}
-      </div>
-    </div>
-  );
-}
 
 export const bombUi: TypeUi = {
   Input: function Input(p) {

@@ -75,6 +75,29 @@ function note(freq: number, at: number, dur: number, { type = 'triangle', gain =
   o.stop(at + dur + 0.05);
 }
 
+let hiss: AudioBuffer | null = null;
+/** A burst of noise around `freq`: sparks, the blast. */
+function noise(freq: number, at: number, dur: number, gain: number, type: BiquadFilterType = 'bandpass'): void {
+  const c = ctx!;
+  if (!hiss) {
+    hiss = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = c.createBufferSource();
+  const f = c.createBiquadFilter();
+  const g = c.createGain();
+  s.buffer = hiss;
+  s.loop = true;
+  f.type = type;
+  f.frequency.value = freq;
+  g.gain.setValueAtTime(gain, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  s.connect(f).connect(g).connect(master!);
+  s.start(at, Math.random() * 0.9);
+  s.stop(at + dur + 0.05);
+}
+
 const play = (fn: (t: number) => void) => {
   const c = audio();
   if (c && c.state === 'running') fn(c.currentTime + 0.01);
@@ -120,12 +143,25 @@ export const sfx = {
     note(311.13, t, 0.18, { type: 'sawtooth', gain: 0.07 });
     note(233.08, t + 0.16, 0.3, { type: 'sawtooth', gain: 0.07 });
   }),
-  /** The bomb's fuse: the same tick all along (it says nothing about the time left). */
-  fuse: (tock: boolean) => play((t) => note(tock ? 740 : 880, t, 0.04, { type: 'square', gain: 0.05 })),
+  /** The bomb's fuse: a tick over the spark's hiss. `heat` 0 = just lit, 1 = the spark is inside the bomb. */
+  fuse: (heat: number, tock: boolean) => play((t) => {
+    note((tock ? 740 : 880) * (1 + heat * 0.4), t, 0.05, { type: 'square', gain: 0.05 + heat * 0.06 });
+    noise(5200 - heat * 1800, t, 0.12 + heat * 0.1, 0.03 + heat * 0.07);
+    if (tock && heat > 0.4) note(98, t, 0.16, { type: 'triangle', gain: 0.35 * heat });
+  }),
+  /** The spark is inside the bomb: lub-dub. */
+  heartbeat: () => play((t) => {
+    [0, 0.2].forEach((d, i) => {
+      note(i ? 62 : 72, t + d, 0.22, { type: 'sine', gain: 0.75 });
+      note(i ? 124 : 144, t + d, 0.12, { type: 'triangle', gain: 0.3 });
+    });
+  }),
   /** The bomb moves on to another team. */
   pass: () => play((t) => [523.25, 659.25, 880].forEach((f, i) => note(f, t + i * 0.07, 0.12, { type: 'square', gain: 0.07 }))),
   /** The bomb goes off. */
   boom: () => play((t) => {
+    noise(900, t, 1.6, 0.9, 'lowpass');
+    noise(3000, t, 0.25, 0.4);
     [110, 73.42, 55, 41.2].forEach((f, i) => note(f, t + i * 0.05, 1.3 - i * 0.1, { type: 'sawtooth', gain: 0.2 }));
     [92.5, 61.74, 46.25].forEach((f, i) => note(f, t + 0.03 + i * 0.09, 1, { type: 'square', gain: 0.12 }));
   }),
