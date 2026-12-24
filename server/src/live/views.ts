@@ -182,6 +182,7 @@ export function hostView(g: LiveGame, now: number): HostGameState {
     solution: q ? solutionOf(q) : null,
     maxPlayers: g.maxPlayers,
     reactionsOn: g.reactionsOn,
+    seatNames: g.seatNames,
     phones: g.phones.map(({ seat, key, socketId }) => ({ seat, key, on: socketId !== null })),
     buttonless:
       g.phase === 'lobby'

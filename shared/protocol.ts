@@ -7,7 +7,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 export interface HelloRequest {
   protocol: number;
@@ -290,6 +290,8 @@ export interface HostGameState extends PublicGameState {
   reactionsOn: boolean;
   /** Phones standing in for controllers. */
   phones: SeatPhone[];
+  /** The names the host gave the controllers' teams, by seat (before or after they join; none: the seat's colour). */
+  seatNames: Record<number, string>;
   /** In the lobby: questions controller seats can't answer (they must be skipped before a game with seats starts). */
   buttonless: { question: number; type: string; prompt: string }[] | null;
 }
@@ -362,6 +364,8 @@ export interface ClientToServerEvents {
   // Physical controllers (hardware/CONTROLLERS.md): the presenter page answers for each seat.
   /** A seat's controller came online (joins the game as a player named `name`, or reconnects) or went offline. */
   'host:seat': (req: { seat: number; name: string; online: boolean }, cb: (res: Ack) => void) => void;
+  /** Name a seat's team, whether it's in yet or not. `own` false: back to its colour (`name` in the host's language). */
+  'host:seatName': (req: { seat: number; name: string; own: boolean }, cb: (res: Ack) => void) => void;
   /** A controller seat buzzes (Buzz in), from the presenter page that owns it. */
   'host:seatBuzz': (req: { seat: number; questionIndex: number }, cb: (res: Ack) => void) => void;
   /** Buzz in, judged: the spoken answer of the player whose turn it is was right or wrong. */

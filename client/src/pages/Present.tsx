@@ -58,6 +58,8 @@ export function Present() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !g) return;
+      // Typing a team's name in the strip.
+      if (e.target instanceof HTMLElement && e.target.closest('input')) return;
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && g.buzz && g.question?.buzz?.judged) {
         e.preventDefault();
         return judge(g, e.key === 'ArrowUp');

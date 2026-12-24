@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { HostGameState, LiveErrorCode } from '../../../shared/protocol';
 import { isQuiet } from '../../../shared/questionTypes';
+import { SEAT_COLOURS } from '../../../shared/controllers';
 import { ButtonlessWarning } from '../controllers/SeatStrip';
+import { TeamNames } from '../controllers/TeamNames';
 import { useT } from '../i18n';
 import { Countdown, Leaderboard, Letters, Podium, QuestionCountdown, QuestionHeader } from '../live/components';
 import { livePlay, questionClock } from '../live/clock';
@@ -169,7 +171,8 @@ export function HostLive() {
             {g.players.map((p) => (
               <li key={p.id} className={p.connected ? '' : 'offline'}>
                 <span className={`dot ${p.connected ? 'on' : ''}`} />
-                <span className="pl-name">
+                {/* A team's name says nothing about which controller is theirs: its colour does. */}
+                <span className="pl-name" style={p.seat === null ? undefined : { color: `#${SEAT_COLOURS[p.seat - 1]}` }}>
                   {p.seat !== null && <span title={t('controllers')}>🎮 </span>}
                   {p.name}
                 </span>
@@ -228,6 +231,7 @@ function HostStage({ g, ack }: { g: HostGameState; ack: (r: { ok: boolean; error
           <QrCode className="lobby-qr" text={joinUrl(g.pin)} label={t('qr_alt')} />
         </div>
         {g.playerCount === 0 && <p className="muted">{t('live_waiting_players')}</p>}
+        <TeamNames g={g} />
         {g.players.some((p) => p.seat !== null) && <ButtonlessWarning g={g} />}
       </div>
     );

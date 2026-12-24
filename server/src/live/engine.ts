@@ -200,6 +200,8 @@ export interface LiveGame {
   banned: Set<string>;
   /** Phones standing in for controllers: the key each one shows, and its socket while connected. */
   phones: { seat: number; key: string; socketId: string | null }[];
+  /** Names the host gave the controllers' teams, by seat: a seat that joins (again) takes its own. */
+  seatNames: Record<number, string>;
   createdAt: number;
   startedAt: number | null;
   endedAt: number | null;
@@ -254,6 +256,7 @@ export function createGame(o: {
     players: new Map(),
     banned: new Set(),
     phones: [],
+    seatNames: {},
     createdAt: o.now,
     startedAt: null,
     endedAt: null,
@@ -375,7 +378,7 @@ export function joinSeat(g: LiveGame, o: { seat: number; name: string; now: numb
   }
   if (isOver(g) || g.locked) return err('game_locked');
   if (g.players.size >= g.maxPlayers) return err('game_full');
-  const player = newPlayer(g, seatClientId(o.seat), o.name, o.now, o.seat);
+  const player = newPlayer(g, seatClientId(o.seat), g.seatNames[o.seat] ?? o.name, o.now, o.seat);
   g.players.set(player.id, player);
   g.lastActivity = o.now;
   return { ok: true, player, rejoined: false };
@@ -405,7 +408,20 @@ export function renamePlayer(g: LiveGame, playerId: string, wanted: string, now:
   const old = p.name;
   p.name = ''; // so the player's own current name doesn't count as taken
   p.name = uniqueName(g, wanted);
+  if (p.seat !== null) g.seatNames[p.seat] = p.name;
   if (p.name !== old) g.lastActivity = now;
+  return { ok: true };
+}
+
+/** Host names a controller's team, before or after it joins (`own` false: back to the seat's colour, `wanted`). */
+export function nameSeat(g: LiveGame, seat: number, wanted: string, own: boolean, now: number): Result {
+  const name = cleanName(wanted);
+  if (!name) return err('bad_request');
+  const p = seatPlayer(g, seat);
+  if (p) renamePlayer(g, p.id, name, now);
+  else g.seatNames[seat] = name;
+  if (!own) delete g.seatNames[seat];
+  g.lastActivity = now;
   return { ok: true };
 }
 

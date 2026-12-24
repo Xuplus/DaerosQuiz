@@ -914,6 +914,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--bg)
 .seat-bar-warn { color: #ffc45c; }
 .seat-manage { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 3.4em; align-items: center; }
 .seat-battery { font-size: 1.2em; }
+.seat-name-input { width: 100%; min-width: 0; font-size: max(16px, 1em); font-weight: 700; text-align: center; padding: 8px; color: var(--seat); border: 2px solid var(--seat); border-radius: 10px; }
+.team-names { width: 100%; text-align: left; }
+.team-names summary { cursor: pointer; font-weight: 700; }
+.team-names-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .buttonless { max-width: 900px; margin: 12px auto 0; font-size: 0.8em; }
 .buttonless p { margin: 0 0 6px; }
 .buttonless ul { margin: 0 0 8px; padding-left: 1.2em; }

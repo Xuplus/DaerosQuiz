@@ -10,7 +10,7 @@ import { audit, type User, type UsersRepo } from '../db/users';
 import { RateLimiter } from '../auth/rateLimit';
 import { SESSION_COOKIE, parseCookies, type SessionsRepo } from '../auth/sessions';
 import { isSeat } from '../../../shared/controllers';
-import { MAX_PLAYERS, buzzIn, findByClientId, finishGame, judge, join, joinSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
+import { MAX_PLAYERS, buzzIn, findByClientId, finishGame, judge, join, joinSeat, nameSeat, next, removePlayer, renamePlayer, seatPlayer, setConnected, setPaused, skipQuestions, start, submitAnswer, submitBet, type LiveGame } from './engine';
 import { hostsRoom, playersRoom, type GameManager, type IO, type SocketData } from './manager';
 import { hostView, publicView, selfView } from './views';
 
@@ -196,6 +196,16 @@ export function registerLiveSockets(
         }
         const r = manager.mutate(g, (now) => joinSeat(g, { seat, name: cleanName(req.name) || `#${seat}`, now }));
         cb?.(r.ok ? { ok: true } : r);
+      }, cb),
+    );
+    socket.on('host:seatName', (req, cb) =>
+      withHostGame((g) => {
+        if (!isSeat(req?.seat) || typeof req.name !== 'string' || typeof req.own !== 'boolean') return cb?.({ ok: false, error: 'bad_request' });
+        const p = seatPlayer(g, req.seat);
+        const old = p?.name;
+        const r = manager.mutate(g, (now) => nameSeat(g, req.seat, req.name, req.own, now));
+        if (p && p.name !== old) auditIfAdmin(socket, g, 'game.rename', { player: old, to: p.name });
+        cb?.(r);
       }, cb),
     );
     socket.on('host:seatAnswer', (req, cb) =>

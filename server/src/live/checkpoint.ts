@@ -67,6 +67,7 @@ export function fromSnapshot(json: string): LiveGame | null {
     buzz: rest.buzz ?? null,
     bomb: rest.bomb ?? null,
     dart: rest.dart ?? null,
+    seatNames: rest.seatNames ?? {},
     phones: (rest.phones ?? []).map((p) => ({ ...p, socketId: null })),
     seed: rest.seed ?? randomBytes(16).toString('hex'),
     players: new Map(players.map((p) => [p.id, { ...p, comeback: p.comeback ?? false, pct: p.pct ?? 100, gameScore: p.gameScore ?? p.score, ranks: p.ranks ?? [], idle: p.idle ?? 0, seat: p.seat ?? null, connected: false, socketId: null, answers: answersOf(rest.doc, p.answers), bets: new Map(p.bets ?? []) }])),

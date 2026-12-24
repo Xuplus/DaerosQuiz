@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, type QuizDoc } from '../../shared/schemas/quiz';
 import { hashPassword } from './auth/password';
 import { usersRepo } from './db/users';
 import { fromSnapshot, toSnapshot } from './live/checkpoint';
-import { createGame, join, joinSeat, next, removePlayer, seatPlayer, skipQuestions, start, submitAnswer, type LiveGame } from './live/engine';
+import { createGame, join, joinSeat, nameSeat, next, removePlayer, renamePlayer, seatPlayer, skipQuestions, start, submitAnswer, type LiveGame } from './live/engine';
 import { hostView } from './live/views';
 import { BASE, client, startTestServer, type Client } from './testUtil';
 
@@ -365,4 +365,41 @@ test('a phone standing in keeps its key through a restart, offline until it reco
   const old = JSON.parse(toSnapshot(g));
   delete old.phones;
   assert.deepEqual(fromSnapshot(JSON.stringify(old))!.phones, []);
+});
+
+test('team names belong to the seat: before it joins, after, back to its colour, and through a restart', () => {
+  let g = createGame({ pin: '123456', quizId: 1, hostId: 1, doc: { title: '', description: '', language: 'en', settings: DEFAULT_SETTINGS, questions: [tf()] }, now: 0 });
+  const nameOf = (seat: number) => seatPlayer(g, seat)?.name;
+  assert.ok(nameSeat(g, 1, '  The Grapes  ', true, 0).ok);
+  assert.equal(g.players.size, 0, 'naming a seat does not add a player');
+  assert.deepEqual(hostView(g, 0).seatNames, { 1: 'The Grapes' });
+  g = fromSnapshot(toSnapshot(g))!;
+  joinSeat(g, { seat: 1, name: 'Blue', now: 1 });
+  joinSeat(g, { seat: 2, name: 'Orange', now: 1 });
+  assert.deepEqual([nameOf(1), nameOf(2)], ['The Grapes', 'Orange']);
+
+  // While it's in, whichever way it's renamed; the name survives being removed and joining again.
+  nameSeat(g, 1, 'Party Poopers', true, 2);
+  assert.equal(nameOf(1), 'Party Poopers');
+  renamePlayer(g, seatPlayer(g, 2)!.id, 'Cava Lovers', 2);
+  removePlayer(g, seatPlayer(g, 2)!.id, 3, false);
+  joinSeat(g, { seat: 2, name: 'Orange', now: 4 });
+  assert.equal(nameOf(2), 'Cava Lovers');
+
+  // Names stay unique; an empty one is refused; back to the colour.
+  nameSeat(g, 2, 'party poopers', true, 5);
+  assert.equal(nameOf(2), 'party poopers 2');
+  assert.deepEqual(nameSeat(g, 2, '  ', true, 5), { ok: false, error: 'bad_request' });
+  nameSeat(g, 2, 'Orange', false, 6);
+  assert.equal(nameOf(2), 'Orange');
+  assert.deepEqual(g.seatNames, { 1: 'Party Poopers' });
+
+  const old = JSON.parse(toSnapshot(g));
+  delete old.seatNames;
+  assert.deepEqual(fromSnapshot(JSON.stringify(old))!.seatNames, {});
+});
+
+test('sockets: only a host names the teams', async () => {
+  const s = sock();
+  assert.deepEqual(await s.timeout(2000).emitWithAck('host:seatName', { seat: 1, name: 'Hackers', own: true }), { ok: false, error: 'unauthorized' });
 });

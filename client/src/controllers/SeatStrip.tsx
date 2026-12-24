@@ -8,6 +8,7 @@ import { QrCode } from '../live/QrCode';
 import { phonePadUrl } from '../live/useHostGame';
 import { socket } from '../socket';
 import { seatKeys } from './keyboard';
+import { SeatNameInput } from './TeamNames';
 import { lightProps } from './lights';
 import { seatElementId, type Controllers, type SeatView } from './useControllers';
 
@@ -25,7 +26,10 @@ const blurAfter = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
  */
 export function SeatStrip({ c, g }: { c: Controllers; g: HostGameState }) {
   const t = useT();
-  const [manage, setManage] = useState<Manage>(null);
+  const [managing, setManage] = useState<Manage>(null);
+  // Teams are named in the lobby; later, one by one on the control screen.
+  const lobby = g.phase === 'lobby';
+  const manage = managing === 'names' && !lobby ? null : managing;
   /** The seat whose QR code is up. */
   const [showing, setShowing] = useState<number | null>(null);
   const phone = g.phones.find((p) => p.seat === showing);
@@ -42,26 +46,26 @@ export function SeatStrip({ c, g }: { c: Controllers; g: HostGameState }) {
   const help = g.phase === 'lobby' ? (react ? 'seat_hint_react' : 'seat_hint_join') : c.pad?.help;
   return (
     <section className="seat-strip" aria-label={t('controllers')}>
-      <MasterBar c={c} manage={manage} setManage={setManage} />
+      <MasterBar c={c} manage={manage} setManage={setManage} lobby={lobby} />
       {help && <p className="seat-help">{t(help)}</p>}
       <ul>
         {c.seats.map((s) => (
           <li key={s.seat} id={seatElementId(s.seat)} className={`seat ${s.player?.connected ? 'in' : ''}`} style={{ '--seat': `#${SEAT_COLOURS[s.seat - 1]}` } as CSSProperties}>
             <span className="seat-name">
-              {s.player?.name ?? t(`seat_colour_${s.seat}`)} <b className="seat-status">{seatStatus(s, c, g, t)}</b>
+              {s.player?.name ?? g.seatNames[s.seat] ?? t(`seat_colour_${s.seat}`)} <b className="seat-status">{seatStatus(s, c, g, t)}</b>
             </span>
-            {manage === 'phone' ? <PhoneSeat s={s} show={() => setShowing(s.seat)} /> : usb ? <HardwareSeat s={s} c={c} manage={manage === 'pair'} /> : <SimulatedPad s={s} c={c} />}
+            {manage === 'names' ? <SeatNameInput g={g} seat={s.seat} /> : manage === 'phone' ? <PhoneSeat s={s} show={() => setShowing(s.seat)} /> : usb ? <HardwareSeat s={s} c={c} manage={manage === 'pair'} /> : <SimulatedPad s={s} c={c} />}
           </li>
         ))}
       </ul>
-      {phone && !phone.on && <PhoneCode pin={g.pin} seat={phone.seat} code={phone.key} close={() => setShowing(null)} />}
+      {phone && !phone.on && <PhoneCode pin={g.pin} seat={phone.seat} name={c.seats[phone.seat - 1]?.player?.name ?? g.seatNames[phone.seat] ?? t(`seat_colour_${phone.seat}`)} code={phone.key} close={() => setShowing(null)} />}
     </section>
   );
 }
 
 type T = ReturnType<typeof useT>;
-/** What the strip's seats show instead of their pads: pairing buttons, or phones to stand in. */
-type Manage = 'pair' | 'phone' | null;
+/** What the strip's seats show instead of their pads: pairing buttons, phones to stand in, or their team's name. */
+type Manage = 'pair' | 'phone' | 'names' | null;
 
 function seatStatus({ seat, player, hw, showAnswered, phone }: SeatView, c: Controllers, g: HostGameState, t: T): string {
   const mark = phone?.on ? '📱 ' : '';
@@ -161,11 +165,11 @@ function PhoneSeat({ s, show }: { s: SeatView; show: () => void }) {
 }
 
 /** The QR code a phone scans to become a seat's controller. */
-function PhoneCode({ pin, seat, code, close }: { pin: string; seat: number; code: string; close: () => void }) {
+function PhoneCode({ pin, seat, name, code, close }: { pin: string; seat: number; name: string; code: string; close: () => void }) {
   const t = useT();
   return (
-    <div className="phone-code" role="dialog" aria-label={t('phone_scan', { seat: t(`seat_colour_${seat}`) })} style={{ '--seat': `#${SEAT_COLOURS[seat - 1]}` } as CSSProperties}>
-      <h2>📱 {t('phone_scan', { seat: t(`seat_colour_${seat}`) })}</h2>
+    <div className="phone-code" role="dialog" aria-label={t('phone_scan', { seat: name })} style={{ '--seat': `#${SEAT_COLOURS[seat - 1]}` } as CSSProperties}>
+      <h2>📱 {t('phone_scan', { seat: name })}</h2>
       <QrCode text={phonePadUrl(pin, seat, code)} label={t('qr_alt')} />
       <p className="hint">{t('phone_scan_hint')}</p>
       <button onClick={blurAfter(close)}>{t('phone_close')}</button>
@@ -174,12 +178,17 @@ function PhoneCode({ pin, seat, code, close }: { pin: string; seat: number; code
 }
 
 /** Where the presses come from, and the USB receiver's state and controls. */
-function MasterBar({ c, manage, setManage }: { c: Controllers; manage: Manage; setManage: (v: Manage) => void }) {
+function MasterBar({ c, manage, setManage, lobby }: { c: Controllers; manage: Manage; setManage: (v: Manage) => void; lobby: boolean }) {
   const t = useT();
   const m = c.master;
   const phones = (
     <button className="small ghost" onClick={blurAfter(() => setManage(manage === 'phone' ? null : 'phone'))} aria-pressed={manage === 'phone'}>
       📱 {t(manage === 'phone' ? 'usb_manage_done' : 'phone_manage')}
+    </button>
+  );
+  const names = lobby && (
+    <button className="small ghost" onClick={blurAfter(() => setManage(manage === 'names' ? null : 'names'))} aria-pressed={manage === 'names'}>
+      ✎ {t(manage === 'names' ? 'usb_manage_done' : 'team_names')}
     </button>
   );
   if (c.source === 'keyboard') {
@@ -193,6 +202,7 @@ function MasterBar({ c, manage, setManage }: { c: Controllers; manage: Manage; s
         ) : (
           <span className="muted">{t('usb_unsupported')}</span>
         )}
+        {names}
         {phones}
       </p>
     );
@@ -206,6 +216,7 @@ function MasterBar({ c, manage, setManage }: { c: Controllers; manage: Manage; s
           {manage === 'pair' ? t('usb_manage_done') : t('usb_manage')}
         </button>
       )}
+      {names}
       {phones}
       {/* Controllers off too: their seats go offline rather than waiting on keys nobody presses. */}
       <button
