@@ -186,6 +186,8 @@ function Shell({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
   // Authoring pages use the full width; player-facing pages stay phone-sized.
   const wide = /^\/(host|edit|admin|reports)/.test(path);
+  // The library and the editor also use the space of big monitors.
+  const full = /^\/(host\/?$|edit\/)/.test(path);
   const staleBanner =
     conn === 'stale' ? (
       <div className="banner error">
@@ -212,7 +214,7 @@ function Shell({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <div className={`app ${wide ? 'wide' : ''}`}>
+    <div className={`app ${wide ? 'wide' : ''} ${full ? 'full' : ''}`}>
       <header className="topbar">
         <div className="brand">
           {/* Back to the elnuevos.es home page. This game lives under its own

@@ -313,7 +313,7 @@ function OptionsEditor({ q, onChange }: { q: SingleQuestion | MultiQuestion | Od
     );
 
   return (
-    <fieldset className="answers">
+    <fieldset className="answers options">
       <legend>
         {t('answers')} <span className="hint">{t(hint)}</span>
       </legend>

@@ -151,6 +151,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ---------- Authoring (library + editor) ---------- */
 .app.wide { max-width: 1100px; }
+.app.wide.full { max-width: 2000px; }
 h3 { margin: 0; font-size: 16px; }
 textarea {
   background: var(--bg);
@@ -180,8 +181,8 @@ a.button.small, .row-actions a.button { font-size: 13px; padding: 6px 10px; }
 /* Editor layout: rail + question; stacks on phones. */
 .editor-page { display: flex; flex-direction: column; }
 .title-input { font-size: 22px; font-weight: 700; }
-/* The rail is as wide as it's been dragged (editorRail.tsx), but always leaves the question 420px and the handle 16. */
-.editor { display: grid; grid-template-columns: clamp(200px, var(--rail, 260px), calc(100% - 436px)) 16px minmax(0, 1fr); align-items: start; }
+/* The rail is as wide as it's been dragged (editorRail.tsx; until then it follows the window), but always leaves the question 420px and the handle 16. */
+.editor { display: grid; grid-template-columns: clamp(200px, var(--rail, clamp(260px, 22vw, 560px)), calc(100% - 436px)) 16px minmax(0, 1fr); align-items: start; }
 .rail-handle { align-self: stretch; margin-top: 16px; cursor: col-resize; touch-action: none; user-select: none; outline: none; }
 .rail-handle::after { content: ''; display: block; position: sticky; top: calc(50vh - 24px); width: 4px; height: 48px; margin: 0 auto; border-radius: 2px; background: var(--muted); opacity: 0.6; }
 .rail-handle:hover::after, .rail-handle:active::after, .rail-handle:focus-visible::after { background: var(--accent); opacity: 1; }
@@ -225,6 +226,9 @@ textarea.prompt { font-size: 18px; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 fieldset.answers { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 fieldset.answers legend { padding: 0 6px; font-weight: 600; }
+/* Options: two columns when there's room, never three. */
+fieldset.answers.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(400px, 40%)), 1fr)); }
+fieldset.answers.options > :not(.option-row) { grid-column: 1 / -1; }
 .issues { list-style: none; margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 196, 92, 0.12); color: #ffc45c; font-size: 14px; }
 
 /* Option tiles: colour + shape per position, so colour is never the only cue. */

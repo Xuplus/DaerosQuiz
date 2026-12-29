@@ -55,30 +55,30 @@ export function useFolded(quizId: number, selected: string | undefined, game: st
   };
 }
 
-export const RAIL_DEFAULT = 260;
 const RAIL_MIN = 200;
 /** What the question itself always keeps, handle included. Same as in `.editor` (styles.css), which holds the list to it when the window shrinks. */
 const QUESTION_MIN = 436;
 const STEP = 20;
 
 export function useRailWidth() {
-  const [width, setWidth] = useState(() => {
+  /** null = never dragged: styles.css picks one that suits the window. */
+  const [width, setWidth] = useState<number | null>(() => {
     const v = read(WIDTH_KEY);
-    return typeof v === 'number' && v >= RAIL_MIN ? v : RAIL_DEFAULT;
+    return typeof v === 'number' && v >= RAIL_MIN ? v : null;
   });
-  const save = (w: number) => write(WIDTH_KEY, w === RAIL_DEFAULT ? null : w);
-  return { width, setWidth, save, style: { '--rail': `${width}px` } as CSSProperties };
+  const save = (w: number | null) => write(WIDTH_KEY, w);
+  return { width, setWidth, save, style: (width === null ? {} : { '--rail': `${width}px` }) as CSSProperties };
 }
 
 /** The line between the list and the question: drag it, use the arrow keys, or double-click to go back to the usual width. */
 export function RailHandle({ rail, listRef }: { rail: ReturnType<typeof useRailWidth>; listRef: RefObject<HTMLElement> }) {
   const t = useT();
-  const drag = useRef<{ x: number; from: number; width: number } | null>(null);
+  const drag = useRef<{ x: number; from: number; width: number | null } | null>(null);
   const max = () => Math.max(RAIL_MIN, (listRef.current?.parentElement?.clientWidth ?? 1100) - QUESTION_MIN);
   const clamp = (w: number) => Math.round(Math.min(max(), Math.max(RAIL_MIN, w)));
   /** The width on screen: a smaller window can hold it below the chosen one. */
-  const shown = () => listRef.current?.offsetWidth ?? rail.width;
-  const setTo = (w: number) => {
+  const shown = () => listRef.current?.offsetWidth ?? rail.width ?? RAIL_MIN;
+  const setTo = (w: number | null) => {
     rail.setWidth(w);
     rail.save(w);
   };
@@ -111,7 +111,7 @@ export function RailHandle({ rail, listRef }: { rail: ReturnType<typeof useRailW
       role="separator"
       aria-orientation="vertical"
       aria-label={t('rail_width')}
-      aria-valuenow={rail.width}
+      aria-valuenow={rail.width ?? undefined}
       aria-valuemin={RAIL_MIN}
       title={t('rail_width_hint')}
       tabIndex={0}
@@ -119,7 +119,7 @@ export function RailHandle({ rail, listRef }: { rail: ReturnType<typeof useRailW
       onPointerMove={onPointerMove}
       onPointerUp={onEnd}
       onPointerCancel={onEnd}
-      onDoubleClick={() => setTo(RAIL_DEFAULT)}
+      onDoubleClick={() => setTo(null)}
       onKeyDown={onKeyDown}
     />
   );
