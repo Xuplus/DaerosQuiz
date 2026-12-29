@@ -922,6 +922,10 @@ const en: Dict = {
   // Games within a quiz
   game_n: 'Game {n}',
   game_untitled: 'Untitled game',
+  game_fold: 'Hide its questions',
+  game_unfold: 'Show its questions',
+  rail_width: 'Width of the question list',
+  rail_width_hint: 'Drag to change the width; double-click to reset it',
   game_add: 'Add a game',
   game_add_hint: 'Split the quiz into games: scores stay hidden until each one ends.',
   game_kind_blank: 'Empty game',
@@ -1922,6 +1926,10 @@ const es: Dict = {
   // Juegos dentro de un quiz
   game_n: 'Juego {n}',
   game_untitled: 'Juego sin título',
+  game_fold: 'Ocultar sus preguntas',
+  game_unfold: 'Mostrar sus preguntas',
+  rail_width: 'Ancho de la lista de preguntas',
+  rail_width_hint: 'Arrastra para cambiar el ancho; doble clic para restablecerlo',
   game_add: 'Añadir un juego',
   game_add_hint: 'Divide el quiz en juegos: las puntuaciones se ocultan hasta que termina cada uno.',
   game_kind_blank: 'Juego vacío',

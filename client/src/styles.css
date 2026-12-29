@@ -180,7 +180,11 @@ a.button.small, .row-actions a.button { font-size: 13px; padding: 6px 10px; }
 /* Editor layout: rail + question; stacks on phones. */
 .editor-page { display: flex; flex-direction: column; }
 .title-input { font-size: 22px; font-weight: 700; }
-.editor { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+/* The rail is as wide as it's been dragged (editorRail.tsx), but always leaves the question 420px and the handle 16. */
+.editor { display: grid; grid-template-columns: clamp(200px, var(--rail, 260px), calc(100% - 436px)) 16px minmax(0, 1fr); align-items: start; }
+.rail-handle { align-self: stretch; margin-top: 16px; cursor: col-resize; touch-action: none; user-select: none; outline: none; }
+.rail-handle::after { content: ''; display: block; position: sticky; top: calc(50vh - 24px); width: 4px; height: 48px; margin: 0 auto; border-radius: 2px; background: var(--muted); opacity: 0.6; }
+.rail-handle:hover::after, .rail-handle:active::after, .rail-handle:focus-visible::after { background: var(--accent); opacity: 1; }
 .editor > .card { margin-top: 16px; }
 .rail { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
 .rail-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -195,7 +199,8 @@ a.button.small, .row-actions a.button { font-size: 13px; padding: 6px 10px; }
 .rail-thumb { width: 28px; height: 20px; object-fit: cover; border-radius: 4px; }
 .rail-warn { color: #ffc45c; }
 @media (max-width: 760px) {
-  .editor { grid-template-columns: 1fr; }
+  .editor { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
+  .rail-handle { display: none; }
   .rail { position: static; max-height: none; }
   .rail-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .rail-list li { flex: 0 0 auto; max-width: 160px; }
@@ -992,12 +997,21 @@ button.echo-button:disabled { cursor: default; }
 .judge-wrong { background: var(--danger); }
 
 /* Games within a quiz */
-.rail-list li.rail-game { background: none; border: 0; padding: 8px 2px 0; font-weight: 800; color: var(--accent); overflow-wrap: anywhere; }
+.rail-list li.rail-game { background: none; border: 0; padding: 4px 0 0; }
+.rail-game button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px; border: 1px solid transparent; background: none; font-size: 13px; font-weight: 800; color: var(--accent); text-align: left; }
+.rail-game button:hover { background: var(--bg); }
+.rail-game.active button { border-color: var(--accent); }
+.rail-game-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rail-chevron { transition: transform 0.15s; }
+.rail-game button[aria-expanded='false'] .rail-chevron { transform: rotate(-90deg); }
+.rail-count { color: var(--muted); font-weight: 600; }
+@media (max-width: 760px) { .rail-list li.rail-game { max-width: 260px; padding: 0; } }
 .add-game { margin-top: 8px; }
 .add-game summary { cursor: pointer; }
 .add-game button { width: 100%; margin-top: 6px; }
-.game-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; }
-.game-panel .row-actions { grid-column: 1 / -1; }
+.game-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.game-panel label, .game-panel select { min-width: 0; }
+.game-panel .row-actions { grid-column: 1 / -1; flex-wrap: wrap; }
 .letter-input { max-width: 6em; }
 .next-game { font-size: 1.2rem; font-weight: 700; color: var(--accent); margin: 0; text-align: center; }
 .present .next-game { font-size: 4cqh; }

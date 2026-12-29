@@ -6,6 +6,7 @@ import { featuresOf, typeFeature } from '../../../shared/features';
 import { EXPORT_FORMAT, GAME_TITLE_MAX, MAX_GAMES, MAX_QUESTIONS, START_POINTS_MAX, type QuizDoc, type QuizExport, type QuizSettings } from '../../../shared/schemas/quiz';
 import { playIssues, type Question } from '../../../shared/questionTypes';
 import { api } from '../api';
+import { RailHandle, useFolded, useRailWidth } from '../editorRail';
 import { refreshFeatures, useFeatureGate } from '../features';
 import { GAME_KINDS, GAME_TYPE, addGame, canAddGame, editGame, joinGame, moveGame, moveQuestion, questionLike, setQuestions as withQuestions, splitGame, type GameKind } from '../games';
 import { FormError, fromApi, type FormErr } from '../forms';
@@ -72,6 +73,9 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
   };
   const sections = sectionsOf(doc);
   const game = sectionAt(doc, selected);
+  const folded = useFolded(quiz.id, current?.id, game?.id ?? null);
+  const rail = useRailWidth();
+  const railRef = useRef<HTMLElement>(null);
   const gameTitles = (kind: GameKind) => {
     const n = (sections.length || (questions.length ? 1 : 0)) + 1;
     return { first: t('game_n', { n: 1 }), game: kind === 'blank' ? t('game_n', { n }) : t(`game_kind_${kind}`) };
@@ -189,21 +193,28 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
         </p>
       </div>
 
-      <div className="editor">
-        <aside className="rail card">
+      <div className="editor" style={rail.style}>
+        <aside className="rail card" ref={railRef}>
           <h3>{t('questions')}</h3>
           <ol className="rail-list">
             {questions.map((q, i) => {
               const bad = playIssues(q).length > 0;
-              const opens = sections.find((s) => s.from === i);
+              const section = sections.find((s) => i >= s.from && i <= s.to);
+              const opens = section?.from === i ? section : undefined;
+              const hidden = !!section && folded.isFolded(section.id);
               return (
                 <Fragment key={q.id}>
                 {opens && (
-                  <li className="rail-game" onClick={() => setSelected(i)}>
-                    🎮 {opens.title || t('game_untitled')}
+                  <li className={`rail-game ${hidden && opens.from === game?.from ? 'active' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, i)}>
+                    <button aria-expanded={!hidden} title={t(hidden ? 'game_unfold' : 'game_fold')} onClick={() => folded.toggle(opens.id)}>
+                      <span className="rail-chevron" aria-hidden>▾</span>
+                      <span className="rail-game-title">🎮 {opens.title || t('game_untitled')}</span>
+                      {hidden && questions.slice(opens.from, opens.to + 1).some((x) => playIssues(x).length > 0) && <span className="rail-warn">⚠</span>}
+                      <span className="rail-count">{opens.to - opens.from + 1}</span>
+                    </button>
                   </li>
                 )}
-                <li
+                {!hidden && <li
                   className={`${i === selected ? 'active' : ''} ${bad ? 'bad' : ''}`}
                   draggable={quiz.canEdit}
                   onDragStart={() => (dragFrom.current = i)}
@@ -217,7 +228,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                   {q.type === 'buzz' && q.letter && <b>{q.letter}</b>}
                   <span className="rail-text">{q.prompt || '…'}</span>
                   {bad && <span className="rail-warn">⚠</span>}
-                </li>
+                </li>}
                 </Fragment>
               );
             })}
@@ -245,6 +256,7 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
             </details>
           )}
         </aside>
+        <RailHandle rail={rail} listRef={railRef} />
 
         {current && (
           <section className="card">
