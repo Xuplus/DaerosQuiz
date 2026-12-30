@@ -296,6 +296,12 @@ function QuizEditor({ quiz, onReload }: { quiz: QuizFull; onReload: () => void }
                 {selected > (game?.from ?? 0) && sections.length < MAX_GAMES && (
                   <button onClick={() => setDoc(splitGame(doc, selected, gameTitles('blank')))}>🎮 {t('game_split')}</button>
                 )}
+                {/* Only the questions it would play have to be ready. */}
+                <button
+                  onClick={() => void start.play(quiz.id, selected)}
+                  disabled={start.busy || save.state !== 'saved' || questions.slice(selected).some((q) => playIssues(q).length > 0)}
+                  title={t('test_from_hint')}
+                >🧪 {t('test_from')}</button>
                 <button className="ghost" onClick={() => remove(selected)} title={t('delete_question')}>🗑 {t('act_delete')}</button>
               </div>
               <QuestionEditor

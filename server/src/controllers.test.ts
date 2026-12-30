@@ -403,3 +403,34 @@ test('sockets: only a host names the teams', async () => {
   const s = sock();
   assert.deepEqual(await s.timeout(2000).emitWithAck('host:seatName', { seat: 1, name: 'Hackers', own: true }), { ok: false, error: 'unauthorized' });
 });
+
+test('sockets: a test game starts at any question and is never saved; a full one is', async () => {
+  const quiz = (await host.call('POST', '/quizzes', { title: 'Try' })).body.quiz;
+  // q1 isn't ready: it only matters to a game that plays it.
+  const doc = { ...quiz.doc, settings: { ...quiz.doc.settings, readSeconds: 0 }, questions: [{ ...tf('q1'), prompt: '' }, tf('q2'), tf('q3')] };
+  assert.equal((await host.call('PUT', `/quizzes/${quiz.id}`, { doc, revision: 0 })).status, 200);
+  const h = sock(host.cookie);
+  const state: { last: HostGameState | null } = { last: null };
+  h.on('host:state', (s) => (state.last = s));
+  const open = (from?: unknown) => h.timeout(2000).emitWithAck('host:open', { quizId: quiz.id, from } as { quizId: number });
+  assert.equal(((await open()) as { error?: string }).error, 'quiz_not_ready');
+  for (const bad of [-1, 3, 1.5, '1', null]) assert.deepEqual(await open(bad), { ok: false, error: 'bad_request' });
+
+  const playOut = async (from?: number) => {
+    const r = await open(from);
+    assert.ok(r.ok);
+    assert.ok((await h.timeout(2000).emitWithAck('host:seat', { seat: 1, name: 'Blue', online: true })).ok);
+    assert.ok((await h.timeout(2000).emitWithAck('host:start')).ok);
+    await until(() => state.last?.pin === r.pin && state.last?.phase === 'open');
+    const first = { prompt: state.last!.question!.prompt, count: state.last!.questionCount };
+    h.emit('host:end');
+    await until(() => state.last?.phase === 'ended' || state.last?.phase === 'podium');
+    return first;
+  };
+  const saved = async () => (await host.call('GET', '/games')).body.games.filter((g: { title: string }) => g.title.includes('Try')).length;
+  assert.deepEqual(await playOut(1), { prompt: tf('q2').prompt, count: 2 });
+  assert.equal(await saved(), 0);
+  assert.equal((await host.call('PUT', `/quizzes/${quiz.id}`, { doc: { ...doc, questions: [tf('q1'), tf('q2')] }, revision: 1 })).status, 200);
+  await playOut();
+  assert.equal(await saved(), 1);
+});

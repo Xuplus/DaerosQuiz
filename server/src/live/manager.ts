@@ -191,12 +191,14 @@ export class GameManager {
     return n;
   }
 
-  create(quizId: number, hostId: number, doc: QuizDoc, maxPlayers?: number): LiveGame {
+  create(quizId: number, hostId: number, doc: QuizDoc, maxPlayers?: number, test = false): LiveGame {
     let pin: string;
     do pin = String(randomInt(100000, 1000000));
     while (this.games.has(pin));
     // Awards as an admin set them up right now; later edits don't touch this game.
     const g = createGame({ pin, quizId, hostId, doc, now: this.now(), maxPlayers, awards: awardsRepo(this.db).styles() });
+    // A test's results are never saved.
+    g.persisted = test;
     this.games.set(pin, g);
     return g;
   }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cleanName, isClientId, isPin, type Ack, type ClientToServerEvents, type ServerToClientEvents } from '../../../shared/protocol';
 import { adminOnlyFeatures, restrictedIn } from '../../../shared/features';
 import { PAD_BUTTONS, playIssues } from '../../../shared/questionTypes';
+import type { QuizDoc } from '../../../shared/schemas/quiz';
 import type { DB } from '../db';
 import { canSee, type QuizzesRepo } from '../db/quizzes';
 import type { SettingsRepo } from '../db/settings';
@@ -22,6 +23,9 @@ const phoneShowSchema = z.object({
   lights: z.object({ big: lightSchema, small: z.array(lightSchema).length(PAD_BUTTONS) }).nullable().optional(),
   buzz: z.number().int().min(0).max(2000).optional(),
 });
+
+/** A test game's quiz: from a question on, as if there was nothing before. */
+const testDoc = (doc: QuizDoc, from: number): QuizDoc => ({ ...doc, title: `🧪 ${doc.title}`.slice(0, 120).trimEnd(), questions: doc.questions.slice(from) });
 
 /** Real client IP: Caddy (on loopback) puts it in X-Forwarded-For. */
 function clientIp(socket: S): string {
@@ -96,13 +100,15 @@ export function registerLiveSockets(
 
     // ---------------------------------------------------------------- hosts
 
-    socket.on('host:open', ({ quizId }, cb) => {
+    socket.on('host:open', ({ quizId, from }, cb) => {
       if (typeof cb !== 'function') return;
       const u = hostUser(socket);
       if (!u) return cb({ ok: false, error: 'unauthorized' });
       const quiz = typeof quizId === 'number' ? quizzes.get(quizId) : undefined;
       if (!quiz || !canSee(quiz, u)) return cb({ ok: false, error: 'quiz_not_found' });
-      const issues = quiz.doc.questions.map((q, i) => ({ question: i, issues: playIssues(q) })).filter((x) => x.issues.length);
+      if (from !== undefined && !(Number.isInteger(from) && from >= 0 && from < quiz.doc.questions.length)) return cb({ ok: false, error: 'bad_request' });
+      const doc = from === undefined ? quiz.doc : testDoc(quiz.doc, from);
+      const issues = doc.questions.map((q, i) => ({ question: i + (from ?? 0), issues: playIssues(q) })).filter((x) => x.issues.length);
       if (quiz.doc.questions.length === 0 || issues.length) return cb({ ok: false, error: 'quiz_not_ready', issues });
       const limits = settings.get();
       // Admins-only features are for admins to try out; hosts can't run them yet.
@@ -110,7 +116,7 @@ export function registerLiveSockets(
         return cb({ ok: false, error: 'feature_restricted' });
       }
       if (u.role !== 'admin' && manager.countForHost(u.id) >= limits.maxGamesPerHost) return cb({ ok: false, error: 'too_many_games' });
-      const g = manager.create(quiz.id, u.id, quiz.doc, limits.maxPlayersPerGame);
+      const g = manager.create(quiz.id, u.id, doc, limits.maxPlayersPerGame, from !== undefined);
       attachHost(socket, g);
       cb({ ok: true, pin: g.pin });
     });

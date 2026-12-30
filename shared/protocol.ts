@@ -7,7 +7,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 export interface HelloRequest {
   protocol: number;
@@ -354,7 +354,8 @@ export interface ClientToServerEvents {
   'player:react': (req: { r: number }) => void;
 
   // Hosts (session cookie on the socket handshake).
-  'host:open': (req: { quizId: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
+  /** `from`: a test game with only the questions from this one (an index) on; its results aren't saved. */
+  'host:open': (req: { quizId: number; from?: number }, cb: (res: Ack<{ pin: string }>) => void) => void;
   'host:attach': (req: { pin: string }, cb: (res: Ack) => void) => void;
   'host:start': (cb: (res: Ack) => void) => void;
   /**
