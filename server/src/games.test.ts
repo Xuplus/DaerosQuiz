@@ -604,3 +604,20 @@ test('points won are sent with their multiplier: base first', () => {
   const rows = (g.reveal!.summary as { rows: { pct?: number }[] }).rows;
   assert.equal(rows[0].pct, a.pct);
 });
+
+test('the anthem: its picture and prize only reach screens at the reveal', () => {
+  const image = `${'a'.repeat(32)}.png`;
+  const { g, ids } = play([{ ...letter('1', 'Ñ'), image, anthem: true } as Question, letter('2', 'O')], { games: [G('pw')] });
+  ok(next(g, 0));
+  const leaks = (v: unknown) => JSON.stringify(v).includes(image) || JSON.stringify(v).includes('anthem');
+  assert.ok(!leaks(publicView(g, 0)) && !leaks(selfView(g, g.players.get(ids[0])!)));
+  assert.equal(hostView(g, 0).question!.image, null);
+  ok(buzzIn(g, ids[0], 0, 1000));
+  assert.ok(!leaks(publicView(g, 1000)));
+  ok(judge(g, 0, true, 2000));
+  const pub = publicView(g, 2000);
+  assert.equal(g.phase, 'reveal');
+  assert.equal(pub.question!.image, image);
+  assert.ok(pub.reveal!.solution.kind === 'buzz' && pub.reveal!.solution.anthem);
+  assert.ok(!('anthem' in toPublicQuestion(letter('2', 'O'), true)));
+});

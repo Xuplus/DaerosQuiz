@@ -7,7 +7,7 @@ import type { ShownAward } from './awards';
 import type { Answer, AnswerSummary, Solution, DartStep } from './questionTypes';
 import type { PlayIssue, PublicQuestion } from './questionTypes/common';
 
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 export interface HelloRequest {
   protocol: number;

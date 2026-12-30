@@ -248,6 +248,8 @@ export function grade(q: Question, answer: unknown): number {
 export function toPublicQuestion(q: Question, revealed = false): PublicQuestion {
   let pub = def(q.type).toPublic(q);
   if (!revealed && isAloud(q)) pub = { ...pub, prompt: '' };
+  // The anthem's picture is the prize: seeing it early would give the answer away.
+  if (!revealed && q.type === 'buzz' && q.anthem) return { ...pub, image: null };
   const cover = coverOf(q);
   if (cover) {
     const copy = coverReady(q, cover) ? cover.image : null;

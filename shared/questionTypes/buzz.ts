@@ -39,6 +39,8 @@ export const buzzSchema = z.object({
   aloud: z.boolean().optional(),
   /** Judged: a letter shown big (the answer starts with it, or contains it). */
   letter: z.string().max(BUZZ_LETTER_MAX).optional(),
+  /** A right answer plays the Spanish anthem on the big screen; the picture waits for the reveal (`toPublicQuestion`). */
+  anthem: z.boolean().optional(),
 });
 export type BuzzQuestion = z.infer<typeof buzzSchema>;
 
@@ -69,6 +71,7 @@ export interface BuzzSolution {
   answer: string;
   /** Options: the right ones. */
   correct: string[];
+  anthem?: true;
 }
 
 export interface BuzzSummary {
@@ -135,7 +138,7 @@ export const buzzType = {
     ...(q.judged ? {} : { options: publicOptions(q.options) }),
     buzz: { judged: q.judged, answerSec: q.answerSec, aloud: q.judged && q.aloud === true, letter: q.judged ? (q.letter?.trim() ?? '') : '' },
   }),
-  solution: (q: BuzzQuestion): BuzzSolution => ({ kind: 'buzz', judged: q.judged, answer: q.answer, correct: q.options.filter((o) => o.correct).map((o) => o.id) }),
+  solution: (q: BuzzQuestion): BuzzSolution => ({ kind: 'buzz', judged: q.judged, answer: q.answer, correct: q.options.filter((o) => o.correct).map((o) => o.id), ...(q.anthem ? { anthem: true as const } : {}) }),
   summarize(q: BuzzQuestion, entries: AnswerEntry<BuzzAnswer>[]): BuzzSummary {
     const counts: Record<string, number> = Object.fromEntries(q.options.map((o) => [o.id, 0]));
     for (const e of entries) if (e.answer.pick) counts[e.answer.pick] = (counts[e.answer.pick] ?? 0) + 1;

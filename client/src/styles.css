@@ -428,6 +428,9 @@ button.icon.small { width: 24px; height: 24px; font-size: 14px; }
 .present .tiles.has-images.many { grid-template-columns: repeat(3, minmax(0, 1fr)); --tile-img: 27cqh; }
 .present .with-image .tiles.has-images { --tile-img: 24cqh; }
 .present .with-image .tiles.has-images.many { --tile-img: 19cqh; }
+/* The anthem was won: the picture pops up inside the flag. */
+.present .anthem .live-image { height: 46cqh; max-height: none; width: auto; margin: 3.5cqh; border-radius: 4px; box-shadow: 0 0 0 0.8cqh #c60b1e, 0 0 0 2.4cqh #ffc400, 0 0 0 3.2cqh #c60b1e; animation: anthem-pop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes anthem-pop { from { transform: scale(0.2) rotate(-12deg); opacity: 0; } }
 .present .tiles.has-images .tile { gap: 0.4em; padding: 0.7vw 0.7vw calc(0.7vw + 8px); }
 .present .tiles.has-images .tile-img { height: var(--tile-img); object-fit: contain; aspect-ratio: auto; }
 .present .tiles.has-images .tile-text { flex: none; }

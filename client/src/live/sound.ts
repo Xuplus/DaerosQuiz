@@ -1,7 +1,9 @@
 // Presenter sound effects and lobby music, synthesised with Web Audio (no
-// audio files to ship or license). Browsers only allow audio after a user
+// audio files to ship or license, but for the anthem: a public domain recording
+// by the United States Navy Band). Browsers only allow audio after a user
 // gesture, so the presenter calls unlockAudio() on the first click or key.
 import { useSyncExternalStore } from 'react';
+import anthemUrl from '../assets/anthem-es.mp3';
 
 const KEY = 'daerosquiz.sound';
 
@@ -44,7 +46,10 @@ export function setSoundOn(on: boolean): void {
     /* not remembered */
   }
   if (on) audio();
-  else stopMusic();
+  else {
+    stopMusic();
+    stopAnthem();
+  }
   notify();
 }
 
@@ -171,6 +176,54 @@ export const sfx = {
     [C5, E5, G5, C6].forEach((f) => note(f, t + 0.4, 1.4, { gain: 0.1 }));
   }),
 };
+
+// ---- the Spanish anthem, for a right answer (Buzz in's `anthem`).
+let anthemFile: Promise<ArrayBuffer> | null = null;
+let anthem: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+/** Goes up with every start and stop, so one still loading knows it's no longer wanted. */
+let anthemRun = 0;
+
+/** Fetch it ahead of time, so it starts with the reveal. */
+export function loadAnthem(): Promise<ArrayBuffer> {
+  anthemFile ??= fetch(anthemUrl)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`anthem: ${r.status}`))))
+    .catch((e) => {
+      anthemFile = null; // try again next time
+      throw e;
+    });
+  return anthemFile;
+}
+
+export async function playAnthem(): Promise<void> {
+  stopAnthem();
+  const run = anthemRun;
+  const c = audio();
+  if (!c) return;
+  try {
+    // A copy: decoding takes the buffer away.
+    const buffer = await c.decodeAudioData((await loadAnthem()).slice(0));
+    if (run !== anthemRun || c.state !== 'running') return;
+    const source = c.createBufferSource();
+    const gain = c.createGain();
+    source.buffer = buffer;
+    source.connect(gain).connect(master!);
+    source.start();
+    anthem = { source, gain };
+  } catch {
+    if (run === anthemRun) sfx.reveal();
+  }
+}
+
+/** Fades out, so moving on doesn't cut it dead. */
+export function stopAnthem(): void {
+  anthemRun++;
+  if (!anthem || !ctx) return;
+  const { source, gain } = anthem;
+  anthem = null;
+  gain.gain.setValueAtTime(1, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.6);
+  source.stop(ctx.currentTime + 0.6);
+}
 
 // ---- lobby music: a soft arpeggio over C – Am – F – G, scheduled ahead in small chunks.
 const CHORDS = [

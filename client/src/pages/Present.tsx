@@ -17,7 +17,7 @@ import { AwardCard, AwardList } from '../live/Awards';
 import { QrCode } from '../live/QrCode';
 import { ReactionLayer } from '../live/Reactions';
 import { WagerBadge, WagerHead } from '../live/Wager';
-import { setSoundOn, sfx, startMusic, stopMusic, unlockAudio, useSound } from '../live/sound';
+import { loadAnthem, playAnthem, setSoundOn, sfx, startMusic, stopAnthem, stopMusic, unlockAudio, useSound } from '../live/sound';
 import { joinHost, joinUrl, spacedPin, useHostGame } from '../live/useHostGame';
 import { useWakeLock } from '../live/useWakeLock';
 import { serverNow, socket } from '../socket';
@@ -213,7 +213,7 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
     const reveal = g.phase === 'reveal';
     const showsImage = g.phase === 'intro' || headerShowsImage(q);
     return (
-      <div className={`present-question ${showsImage && q.image ? 'with-image' : ''}`}>
+      <div className={`present-question ${showsImage && q.image ? 'with-image' : ''} ${anthemWon(g) ? 'anthem' : ''}`}>
         <Letters game={g.game} />
         <QuestionHeader q={q} index={g.questionIndex} count={g.questionCount} game={g.game} image={showsImage} clock={questionClock(g)} />
         {g.wager && <WagerBadge w={g.wager} />}
@@ -276,6 +276,10 @@ function Stage({ g, pads }: { g: HostGameState; pads: Controllers }) {
   );
 }
 
+/** The question's prize is the anthem, and somebody got it right. */
+const anthemWon = (g: HostGameState | null) =>
+  g?.phase === 'reveal' && g.reveal?.solution.kind === 'buzz' && !!g.reveal.solution.anthem && g.reveal.summary.kind === 'buzz' && g.reveal.summary.turns.some((turn) => turn.right);
+
 /** Sounds for each step of the game, the lobby music and the last-seconds ticks. */
 function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
   const prev = useRef<{ phase: string; q: number; award: number; players: number; buzz: number | null; answered: number; dart: string; top: number } | null>(null);
@@ -302,12 +306,25 @@ function usePresenterSounds(g: HostGameState | null, audible: boolean): void {
     else if (g.phase === 'open') sfx.open();
     else if (g.phase === 'reveal' && g.bomb) (g.bomb.outcome === 'boom' ? sfx.boom : g.bomb.outcome === 'wrong' ? sfx.wrong : sfx.pass)();
     else if (g.phase === 'reveal' && g.dart?.outcome === 'wrong') sfx.wrong();
-    else if (g.phase === 'reveal') sfx.reveal();
+    else if (g.phase === 'reveal') {
+      if (!anthemWon(g)) sfx.reveal();
+    }
     else if (g.phase === 'leaderboard') sfx.leaderboard();
     else if (g.phase === 'podium') fanfare.current = window.setTimeout(sfx.fanfare, PODIUM_WINNER_MS);
     else if (g.phase === 'awards') sfx.reveal();
   }, [g]);
   useEffect(() => () => clearTimeout(fanfare.current), []);
+
+  const buzzing = g?.question?.type === 'buzz';
+  useEffect(() => {
+    if (buzzing) loadAnthem().catch(() => {}); // playAnthem tries again
+  }, [buzzing]);
+  const won = anthemWon(g);
+  useEffect(() => {
+    if (!won) return;
+    void playAnthem();
+    return stopAnthem;
+  }, [won]);
 
   const lobby = g?.phase === 'lobby';
   useEffect(() => {

@@ -899,6 +899,11 @@ function BuzzEditor({ q, onChange }: { q: BuzzQuestion; onChange: Change<Questio
             </label>
           </>
         )}
+        <label className="check">
+          <input type="checkbox" checked={!!q.anthem} onChange={(e) => set({ anthem: e.target.checked })} />
+          🇪🇸 {t('buzz_anthem_label')}
+        </label>
+        {q.anthem && <p className="hint">{t('buzz_anthem_hint')}</p>}
         <div className="field-row">
           {!q.judged && (
             <label>

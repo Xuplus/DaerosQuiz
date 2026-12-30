@@ -1017,6 +1017,8 @@ const en: Dict = {
   buzz_aloud_label: 'I read the question out loud',
   buzz_aloud_hint: 'Only your control screen shows it, so run the game from another device than the TV. No time limit: skip it when nobody knows.',
   buzz_letter_label: 'Letter to show (optional)',
+  buzz_anthem_label: 'A right answer plays the Spanish anthem',
+  buzz_anthem_hint: 'It plays on the big screen until you move on. The question’s picture stays hidden until the reveal.',
 };
 
 const es: Dict = {
@@ -2021,6 +2023,8 @@ const es: Dict = {
   buzz_aloud_label: 'Leo la pregunta en voz alta',
   buzz_aloud_hint: 'Solo la muestra tu pantalla de control, así que dirige la partida desde un dispositivo distinto de la tele. Sin límite de tiempo: sáltala si nadie la sabe.',
   buzz_letter_label: 'Letra que se muestra (opcional)',
+  buzz_anthem_label: 'Si aciertan, suena el himno de España',
+  buzz_anthem_hint: 'Suena en la pantalla grande hasta que pases a la siguiente. La imagen de la pregunta no se ve hasta la respuesta.',
 };
 
 export const dictionaries: Record<Lang, Dict> = { en, es };
