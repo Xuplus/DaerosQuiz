@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { itemId, questionSchema } from '../questionTypes';
 
-export const MAX_QUESTIONS = 200;
+export const MAX_QUESTIONS = 500;
 export const MAX_GAMES = 20;
 export const GAME_TITLE_MAX = 40;
 export const START_POINTS_MAX = 100_000;
