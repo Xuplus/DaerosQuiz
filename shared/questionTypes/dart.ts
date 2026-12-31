@@ -19,7 +19,7 @@ export const DART_BETS = [20, 50, 100, 150, 200] as const;
 export const DART_TOP = 200;
 export const DART_BET_MS = 30_000;
 export const DART_PICK_MS = 15_000;
-export const DART_ANSWER_MS = 15_000;
+export const DART_ANSWER_MS = 10_000;
 /** Picks this soon after the auction are refused: a second press on the bet would send the dart by accident. */
 export const DART_GUARD_MS = 800;
 

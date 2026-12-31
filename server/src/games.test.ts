@@ -465,7 +465,7 @@ test('the dart: the first highest bet leads, 200 takes it at once, the stake cha
   assert.equal(submitAnswer(g, ids[1], 0, { to: ids[5] }, 3000).ok, false, 'not the bidder');
   assert.equal(submitAnswer(g, ids[0], 0, { to: ids[0] }, 3000).ok, false, 'not to themselves');
   ok(submitAnswer(g, ids[0], 0, { to: ids[5] }, 3000));
-  assert.deepEqual([g.dart!.step, g.closesAt], ['answer', 18_000]);
+  assert.deepEqual([g.dart!.step, g.closesAt], ['answer', 13_000]);
   assert.equal(submitAnswer(g, ids[0], 0, { pick: 'a' }, 4000).ok, false, 'only the target answers');
   ok(submitAnswer(g, ids[5], 0, { pick: 'a' }, 4000));
   assert.deepEqual([g.phase, g.dart!.outcome], ['reveal', 'right']);
