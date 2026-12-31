@@ -452,20 +452,20 @@ const dartGame = (settings: Partial<QuizSettings> = {}, seats = 6, n = 2) => {
 
 test('the dart: the first highest bet leads, 200 takes it at once, the stake changes hands', () => {
   const { g, ids } = dartGame();
-  assert.deepEqual([g.phase, g.dart!.step, g.closesAt], ['open', 'bet', 30_000], 'betting starts with the question');
+  assert.deepEqual([g.phase, g.dart!.step, g.closesAt], ['open', 'bet', 10_000], 'betting starts with the question');
   ok(submitAnswer(g, ids[0], 0, { bet: 50 }, 1000));
   assert.equal(submitAnswer(g, ids[1], 0, { bet: 50 }, 1001).ok, false, 'equal: the first one stands');
   assert.equal(submitAnswer(g, ids[1], 0, { bet: 20 }, 1002).ok, false);
   assert.equal(submitAnswer(g, ids[1], 0, { bet: 175 }, 1003).ok, false, 'not one of the amounts');
   ok(submitAnswer(g, ids[1], 0, { bet: 100 }, 1100));
   ok(submitAnswer(g, ids[0], 0, { bet: 200 }, 1200));
-  assert.deepEqual([g.dart!.step, g.dart!.bidderId, g.closesAt], ['pick', ids[0], 16_200]);
+  assert.deepEqual([g.dart!.step, g.dart!.bidderId, g.closesAt], ['pick', ids[0], 11_200]);
   assert.deepEqual(g.dart!.targets, ids.slice(1));
   assert.equal(submitAnswer(g, ids[0], 0, { to: ids[5] }, 1300).ok, false, 'a second press on the bet sends nothing');
   assert.equal(submitAnswer(g, ids[1], 0, { to: ids[5] }, 3000).ok, false, 'not the bidder');
   assert.equal(submitAnswer(g, ids[0], 0, { to: ids[0] }, 3000).ok, false, 'not to themselves');
   ok(submitAnswer(g, ids[0], 0, { to: ids[5] }, 3000));
-  assert.deepEqual([g.dart!.step, g.closesAt], ['answer', 13_000]);
+  assert.deepEqual([g.dart!.step, g.closesAt], ['answer', 18_000]);
   assert.equal(submitAnswer(g, ids[0], 0, { pick: 'a' }, 4000).ok, false, 'only the target answers');
   ok(submitAnswer(g, ids[5], 0, { pick: 'a' }, 4000));
   assert.deepEqual([g.phase, g.dart!.outcome], ['reveal', 'right']);
@@ -562,7 +562,7 @@ test('the dart: a pause stops the step it is in', () => {
   setPaused(g, true, 6000);
   assert.equal(submitAnswer(g, ids[0], 0, { to: ids[1] }, 7000).ok, false);
   setPaused(g, false, 106_000);
-  assert.equal(g.closesAt, 116_000);
+  assert.equal(g.closesAt, 111_000);
   ok(submitAnswer(g, ids[0], 0, { to: ids[1] }, 107_000));
 });
 
